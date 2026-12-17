@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 2;
+const APP_VERSION = 4;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -2186,6 +2186,41 @@ function saveSettings(patch) {
     setSaveTimer = setTimeout(() => { withRetry(() => S.db.doc("settings/prefs").set({ ...SET, updatedAt: Date.now() })).catch(e => toast(errText(e))); }, 400);
   }
 }
+/* ---------- app versions: the previous version is kept, and the history is shown ---------- */
+function versionInfo() {
+  try { const v = JSON.parse($("#eques-versions").textContent); if (v && Array.isArray(v.history)) return v; } catch (e) { /* no info */ }
+  return { current: APP_VERSION, previous: 0, history: [] };
+}
+function versionSection() {
+  const V = versionInfo();
+  const sec = h("section", { id: "version-sec" }, h("h3", { text: "アプリの版" }),
+    h("div", { class: "setrow" }, h("span", { text: "使っている版" }), h("span", { class: "app-ver-now", text: `第${APP_VERSION}版` })));
+  if (V.previous) {
+    const area = h("div", { class: "ver-back" });
+    const ask = () => {
+      area.textContent = "";
+      area.append(h("p", { class: "hint", text: `この端末だけ、第${V.previous}版で開き直します。棋譜と設定はそのままです。戻した後は、画面左下のボタンでいつでも第${APP_VERSION}版に戻せます。` }),
+        h("div", { class: "row" },
+          h("button", { class: "btn primary", type: "button", id: "ver-back-go", onclick: () => {
+            try { localStorage.setItem("eques-use-prev", String(V.previous)); } catch (e) { /* ignore */ }
+            location.replace("./index-prev.html");
+          } }, `第${V.previous}版に戻す`),
+          h("button", { class: "btn", type: "button", onclick: draw }, "やめる")));
+    };
+    const draw = () => { area.textContent = ""; area.append(h("button", { class: "btn", type: "button", id: "ver-back", onclick: ask }, `一つ前の版（第${V.previous}版）に戻す`)); };
+    draw();
+    sec.append(h("div", { class: "setrow" }, h("span", { text: "一つ前の版" }), area));
+  }
+  if (V.history.length) {
+    const list = h("ol", { class: "ver-history", id: "ver-history" });
+    for (const e of V.history) {
+      const tag = e.v === APP_VERSION ? "（使用中）" : e.v === V.previous ? "（戻せる版）" : "";
+      list.append(h("li", null, h("span", { class: "ver-h", text: `第${e.v}版${tag}` }), h("span", { class: "ver-d", text: e.date || "" }), h("p", { class: "ver-n", text: e.note || "" })));
+    }
+    sec.append(h("details", { class: "ver-log" }, h("summary", { text: `更新の履歴（${V.history.length} 件）` }), list));
+  }
+  return sec;
+}
 function closeSettings() { const o = $("#settings-overlay"); if (o) o.remove(); const b = $("#settings-btn"); if (b) b.focus(); }
 function openSettings() {
   if ($("#settings-overlay")) { closeSettings(); return; }
@@ -2255,7 +2290,7 @@ function openSettings() {
     h("section", null, h("h3", { text: "再生と操作" }),
       setrow("自動再生の速さ", sel("set-speed", SET.speed, [[500, "速い（0.5 秒）"], [900, "ふつう（0.9 秒）"], [1500, "ゆっくり（1.5 秒）"], [2500, "じっくり（2.5 秒）"]], v => saveSettings({ speed: +v })), "set-speed"),
       setrow("ホイール操作", sel("set-wheel", SET.wheel, [["down", "下に回すと進む（lichess と同じ）"], ["up", "上に回すと進む"], ["off", "使わない"]], v => saveSettings({ wheel: v })), "set-wheel")),
-    h("p", { class: "app-ver", text: `Eques 第${APP_VERSION}版` }),
+    versionSection(),
     h("p", { class: "hint", text: "「この端末だけの設定」以外は書庫に保存され、iPad と Mac で共有されます。" }),
     h("p", { class: "credits", text: "駒のデザインの出典（lichess で公開されているもの）：" + PIECE_SETS.filter(x => x[2]).map(x => `${x[1]}＝${x[0]}（${x[2]}）`).join("、") + "。" }));
   const ov = h("div", { class: "overlay", id: "settings-overlay" }, dlg);

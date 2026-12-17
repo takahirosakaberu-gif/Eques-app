@@ -58,7 +58,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button, a, label, select, summary { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.masthead { flex: none; position: relative; padding-top: env(safe-area-inset-top, 0px); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
+/* iPadOS 26 blurs about 66pt at the top of a home-screen app whose page runs under the status bar.
+   On such screens (safe area > 0) everything that matters starts below that band; elsewhere --top-pad is 0. */
+:root { --top-pad: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 1px) * 36); }
+.masthead { flex: none; position: relative; padding-top: var(--top-pad); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
 .masthead-inner { max-width: 1320px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
 .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 1.45rem; letter-spacing: 0.08em; margin: 0; }
@@ -263,7 +266,7 @@ body.touch .fav-btn { padding: 8px 14px; font-size: 1rem; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fav-btn.on, :root:not([data-theme="light"]) .fav-badge { background: #3a2f1a; color: #e9c36f; border-color: #7a6232; } :root:not([data-theme="light"]) .card-f.special.fav { --folder: #3a301c; --folder-edge: #7a6232; } }
 :root[data-theme="dark"] .fav-btn.on, :root[data-theme="dark"] .fav-badge { background: #3a2f1a; color: #e9c36f; border-color: #7a6232; }
 :root[data-theme="dark"] .card-f.special.fav { --folder: #3a301c; --folder-edge: #7a6232; }
-.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(10, 16, 13, 0.45); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding-block: calc(24px + env(safe-area-inset-top, 0px)) 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(10, 16, 13, 0.45); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding-block: calc(24px + var(--top-pad)) 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); width: min(640px, 100%); padding: 20px; display: grid; gap: 18px; }
 .dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dialog h2 { font-family: var(--f-display); margin: 0; font-size: 1.3rem; }
@@ -422,7 +425,7 @@ body { height: 100%; margin: 0; overflow: hidden; display: flex; flex-direction:
 .sync-chip.bad .dot { background: var(--danger); }
 .bad-text { color: var(--danger); }
 #setup { position: fixed; inset: 0; z-index: 40; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start;
-  padding: calc(32px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  padding: calc(32px + var(--top-pad)) max(16px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 #setup[hidden] { display: none; }
 .setup-card { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 24px; display: grid; gap: 14px; }
 .setup-card h2 { font-family: var(--f-display); font-size: 1.5rem; margin: 0; }
@@ -431,3 +434,11 @@ table.mig { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
 table.mig th, table.mig td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
 .errlist { max-height: 40vh; overflow-y: auto; }
 .app-ver { color: var(--muted); font-size: 0.8rem; }
+.app-ver-now { font-variant-numeric: tabular-nums; }
+.ver-back { display: grid; gap: 8px; justify-items: start; }
+.ver-log summary { cursor: pointer; font-size: 0.9rem; padding: 4px 0; }
+.ver-history { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
+.ver-history li { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ver-history .ver-h { font-weight: 600; }
+.ver-history .ver-d { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; align-self: center; }
+.ver-history .ver-n { grid-column: 1 / -1; margin: 2px 0 0; font-size: 0.88rem; }
