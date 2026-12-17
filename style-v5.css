@@ -58,7 +58,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button, a, label, select, summary { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.masthead { flex: none; position: relative; padding-top: env(safe-area-inset-top, 0px); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
+/* The status bar style is "default" (index.html): with "black-translucent" iPadOS 26 blurs the top of the screen. */
+:root { --top-pad: env(safe-area-inset-top, 0px); }
+.masthead { flex: none; position: relative; padding-top: var(--top-pad); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
 .masthead-inner { max-width: 1320px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
 .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 1.45rem; letter-spacing: 0.08em; margin: 0; }
@@ -263,7 +265,7 @@ body.touch .fav-btn { padding: 8px 14px; font-size: 1rem; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fav-btn.on, :root:not([data-theme="light"]) .fav-badge { background: #3a2f1a; color: #e9c36f; border-color: #7a6232; } :root:not([data-theme="light"]) .card-f.special.fav { --folder: #3a301c; --folder-edge: #7a6232; } }
 :root[data-theme="dark"] .fav-btn.on, :root[data-theme="dark"] .fav-badge { background: #3a2f1a; color: #e9c36f; border-color: #7a6232; }
 :root[data-theme="dark"] .card-f.special.fav { --folder: #3a301c; --folder-edge: #7a6232; }
-.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(10, 16, 13, 0.45); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding-block: calc(24px + env(safe-area-inset-top, 0px)) 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(10, 16, 13, 0.45); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding-block: calc(24px + var(--top-pad)) 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); width: min(640px, 100%); padding: 20px; display: grid; gap: 18px; }
 .dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dialog h2 { font-family: var(--f-display); margin: 0; font-size: 1.3rem; }
@@ -422,7 +424,7 @@ body { height: 100%; margin: 0; overflow: hidden; display: flex; flex-direction:
 .sync-chip.bad .dot { background: var(--danger); }
 .bad-text { color: var(--danger); }
 #setup { position: fixed; inset: 0; z-index: 40; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start;
-  padding: calc(32px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  padding: calc(32px + var(--top-pad)) max(16px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 #setup[hidden] { display: none; }
 .setup-card { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 24px; display: grid; gap: 14px; }
 .setup-card h2 { font-family: var(--f-display); font-size: 1.5rem; margin: 0; }
