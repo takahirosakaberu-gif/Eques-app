@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Eques</title>
+<meta name="description" content="チェスの棋譜を保存・分類・再生する書庫">
+<meta name="theme-color" content="#f8faf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18211d" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eques">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+<link rel="stylesheet" href="./style-v2.css">
+<!-- eques:prev -->
+<script>
+/* 一つ前の版（第2版）のページ。この端末で戻していなければ最新版へ。 */
+(function () { try { if ((+localStorage.getItem("eques-use-prev") || 0) !== 2) location.replace("./"); } catch (e) {} })();
+</script>
+<!-- /eques:prev -->
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand"><h1>Eques</h1><span class="count" id="count">読み込み中…</span></div>
+    <nav class="tabs" aria-label="画面">
+      <a href="#library" data-view="library">書庫</a>
+      <a href="#import" data-view="import">取り込む</a>
+      <a href="#compose" data-view="compose">手入力</a>
+    </nav>
+    <button class="btn sync-chip" type="button" id="sync-chip" aria-haspopup="dialog">…</button>
+    <button class="btn" type="button" id="settings-btn" aria-haspopup="dialog">⚙ 設定</button>
+  </div>
+</header>
+
+<div class="scroller" id="scroller">
+<main>
+  <div id="notice" class="banner" hidden></div>
+
+  <section id="view-library" data-viewpanel="library">
+    <div class="lib" id="lib">
+      <div class="side">
+        <input id="q" class="search" type="search" placeholder="対局者・大会・オープニング・メモで検索" aria-label="検索">
+        <details class="box" id="folders-box" open>
+          <summary>フォルダ</summary>
+          <div class="box-body">
+            <div class="ftree" id="ftree"></div>
+            <div class="factions" id="factions"></div>
+          </div>
+        </details>
+        <details class="box" id="filter-box">
+          <summary id="filter-sum">絞り込みと並び順</summary>
+          <div class="box-body">
+            <div class="row">
+              <label class="label" for="sort">並び順</label>
+              <select id="sort">
+                <option value="created-desc">追加が新しい順</option>
+                <option value="created-asc">追加が古い順</option>
+                <option value="date-desc">対局日が新しい順</option>
+                <option value="date-asc">対局日が古い順</option>
+                <option value="white-asc">白の対局者名順</option>
+                <option value="black-asc">黒の対局者名順</option>
+                <option value="plies-desc">手数が多い順</option>
+                <option value="plies-asc">手数が少ない順</option>
+                <option value="title-asc">題名順</option>
+              </select>
+            </div>
+            <label class="field"><span>対局者</span><input type="text" id="player" placeholder="名前の一部で絞り込む" list="playerlist"></label>
+            <div class="row">
+              <select id="color" aria-label="手番" disabled>
+                <option value="any">白番でも黒番でも</option>
+                <option value="w">白番の対局だけ</option>
+                <option value="b">黒番の対局だけ</option>
+              </select>
+              <select id="result" aria-label="結果"></select>
+            </div>
+            <div>
+              <div class="label">タグ（複数選ぶと両方に当てはまるもの）</div>
+              <div class="chips tagchips" id="tagfilter"></div>
+            </div>
+          </div>
+        </details>
+        <button class="linkish" id="clear" type="button" hidden>絞り込みを解除</button>
+        <div class="bulk" id="bulk" hidden>
+          <span id="bulk-label"></span>
+          <div class="row">
+            <input type="text" id="bulk-tag" placeholder="タグ名" list="taglist" style="flex:1 1 120px">
+            <button class="btn" id="bulk-go" type="button">タグを付ける</button>
+          </div>
+          <div class="row">
+            <select id="bulk-folder" style="flex:1 1 120px"></select>
+            <button class="btn" id="bulk-move" type="button">フォルダへ移す</button>
+          </div>
+        </div>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="cardtools" id="cardtools"></div>
+        <div class="grid" id="grid"></div>
+        <div class="list" id="list"></div>
+      </div>
+      <div class="detail" id="detail"></div>
+    </div>
+  </section>
+
+  <section id="view-import" data-viewpanel="import" hidden>
+    <div class="panel-grid">
+      <div class="card">
+        <h2 class="sec">PGN を取り込む</h2>
+        <p class="hint">PGN ファイルをいくつでもまとめて選ぶか、下の欄に貼り付けてください。一つのファイルに何局入っていても読めます。時計や評価値の注記は自動で取り除きます。</p>
+        <div class="drop" id="drop">
+          <p>PGN ファイルをここへまとめてドラッグ、または <label class="linkish" for="pgn-file">ファイルを選ぶ</label>（複数選べます）</p>
+          <ul class="filelist" id="filelist"></ul>
+        </div>
+        <textarea id="pgn-text" class="pgn-input" spellcheck="false" placeholder='貼り付ける場合はここへ&#10;[Event "..."]&#10;[White "..."]&#10;&#10;1. e4 e5 2. Nf3 ...'></textarea>
+        <input id="pgn-file" type="file" accept=".pgn,.txt,text/plain,application/x-chess-pgn" multiple class="sr">
+        <div class="field">
+          <span>取り込む棋譜すべてに付けるタグ（スペースか読点で区切る）</span>
+          <input type="text" id="import-tags" placeholder="例：自分の対局 2026年11月" list="taglist">
+        </div>
+        <label class="field">
+          <span>入れるフォルダ</span>
+          <select id="import-folder"><option value="">未分類（フォルダに入れない）</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="per-file-folder"><span>ファイルごとにフォルダを作って入れる（フォルダ名はファイル名。上で選んだフォルダの中に作ります）</span></label>
+        <div class="row">
+          <button class="btn" id="parse" type="button">解析する</button>
+          <button class="btn primary" id="do-import" type="button" disabled>書庫に入れる</button>
+          <button class="btn" id="stop-import" type="button" hidden>中止</button>
+        </div>
+        <div class="progress" id="import-progress" hidden><div></div></div>
+        <p class="hint" id="import-summary" aria-live="polite"></p>
+        <ul class="errlist" id="import-errors"></ul>
+      </div>
+      <div class="card">
+        <h2 class="sec">書き出し方の目安</h2>
+        <p class="hint">lichess：プロフィールの「対局」一覧から「棋譜をダウンロード」、または各対局の「共有と書き出し」から PGN をコピーします。</p>
+        <p class="hint">chess.com：対局画面の「共有」から PGN をコピーするか、アーカイブから PGN をダウンロードします。</p>
+        <p class="hint">同じ対局を二度取り込んでも、重複として自動で飛ばします。保存できる上限はおよそ 12,000 局です。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-compose" data-viewpanel="compose" hidden>
+    <div class="panel-grid">
+      <div class="board-col">
+        <div class="steps" id="steps">
+          <span class="step" data-step="start">1 開始局面</span>
+          <span class="step" data-step="play">2 指し手</span>
+          <span class="step" data-step="save">3 記録</span>
+        </div>
+        <div class="board-wrap" id="compose-board"></div>
+        <div id="compose-under"></div>
+      </div>
+      <div class="info" id="compose-side"></div>
+    </div>
+  </section>
+</main>
+</div>
+<datalist id="taglist"></datalist>
+<datalist id="playerlist"></datalist>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div id="setup" hidden></div>
+
+<script src="./vendor/chess-0.10.3.js"></script>
+<script src="./app-v2.js"></script>
+<div id="eques-prev-bar" role="status" style="position:fixed;z-index:60;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);padding:6px 6px 6px 14px;border-radius:999px;background:#1b2420;color:#f8faf7;font:14px/1.4 -apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)">
+  <span>一つ前の版（第2版）で表示しています</span>
+  <button type="button" style="font:inherit;border:0;border-radius:999px;padding:7px 14px;background:#f8faf7;color:#1b2420;cursor:pointer" onclick="try{localStorage.removeItem('eques-use-prev')}catch(e){};location.replace('./')">最新の第3版に戻す</button>
+</div>
+</body>
+</html>

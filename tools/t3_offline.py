@@ -55,14 +55,15 @@ with sync_playwright() as p:
     check("GitHub got the offline edit", "iPad" in repo.history()[0], repo.history()[0])
 
     # ---- new version ----
-    subprocess.run([sys.executable, str(ROOT / "tools" / "bump_version.py"), "2", str(SERVE)], check=True, capture_output=True)
+    cur = pg.evaluate("APP_VERSION"); nxt = cur + 1
+    subprocess.run([sys.executable, str(ROOT / "tools" / "bump_version.py"), "試験用の更新", "--to", str(nxt), "--root", str(SERVE)], check=True, capture_output=True)
     pg.reload(); pg.wait_for_timeout(1500)     # browser notices the new sw.js
     pg.reload(); pg.wait_for_timeout(1500)     # the "next time the app is opened"
     v = pg.evaluate("APP_VERSION")
-    check("new version after reopening", v == 2, v)
+    check("new version after reopening", v == nxt, v)
     check("data kept across versions", pg.locator("#count").inner_text().startswith(str(EXP)))
     pg.click("#sync-chip"); pg.wait_for_timeout(300)
-    check("version shown", "第2版" in pg.locator(".sheet").inner_text())
+    check("version shown", f"第{nxt}版" in pg.locator(".sheet").inner_text())
     pg.screenshot(path=str(SHOTS / "8-sync-sheet.png"))
     print("errors:", errors)
     b.close()

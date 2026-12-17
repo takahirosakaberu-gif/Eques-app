@@ -14,7 +14,24 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v2.css">
+<link rel="stylesheet" href="./style-v3.css">
+<!-- eques:versions -->
+<script type="application/json" id="eques-versions">{"current": 3, "previous": 2, "history": [
+  {"v": 3, "date": "2026-12-17", "note": "アプリの版：一つ前の版を残して設定画面から戻せるようにし、更新の履歴を設定画面に出すようにした"},
+  {"v": 2, "date": "2026-12-17", "note": "iPad でスクロールしたときに画面上端がぼやけるのを直した（中身の部分だけがスクロールするようにした）"},
+  {"v": 1, "date": "2026-12-17", "note": "最初の版"}
+]}</script>
+<script>
+/* この端末で一つ前の版に戻しているときは、その版のページを開く（設定 → アプリの版）。 */
+(function () {
+  try {
+    var want = +localStorage.getItem("eques-use-prev") || 0;
+    if (want && want === 2) location.replace("./index-prev.html");
+    else if (want) localStorage.removeItem("eques-use-prev");
+  } catch (e) {}
+})();
+</script>
+<!-- /eques:versions -->
 </head>
 <body>
 
@@ -159,6 +176,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v2.js"></script>
+<script src="./app-v3.js"></script>
 </body>
 </html>
