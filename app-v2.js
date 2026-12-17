@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -610,6 +610,13 @@ const LOCAL_DEFAULT = { text: COARSE ? "large" : "standard", touchNav: true, vie
 let LOCAL = { ...LOCAL_DEFAULT };
 try { const c = JSON.parse(localStorage.getItem("kifu-local") || "null"); if (c) LOCAL = { ...LOCAL_DEFAULT, ...c }; } catch (e) { /* defaults */ }
 const TEXT_SIZE = { standard: "16px", large: "17.5px", xlarge: "19px" };
+// The page itself never scrolls (iPadOS 26 would blur the top edge); #scroller does.
+function scrollPageTop() { const s = document.getElementById("scroller"); if (s) s.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 }); }
+(function watchScroller() {
+  const s = document.getElementById("scroller"); if (!s) return;
+  const set = () => document.documentElement.style.setProperty("--scroller-h", s.clientHeight + "px");
+  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(s); else window.addEventListener("resize", set);
+})();
 function applyLocal() { document.body.classList.toggle("touch", COARSE); document.documentElement.style.fontSize = TEXT_SIZE[LOCAL.text] || "16px"; document.body.dataset.view = LOCAL.view === "list" ? "list" : "cards"; }
 function saveLocal(patch) { LOCAL = { ...LOCAL, ...patch }; applyLocal(); try { localStorage.setItem("kifu-local", JSON.stringify(LOCAL)); } catch (e) { /* ignore */ } }
 function myNames() { return String(SET.names || "").split(/[,、，\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean); }
@@ -1025,7 +1032,7 @@ function folderCounts() {
   const total = (id, d = 0) => { if (memo.has(id)) return memo.get(id); let n = direct.get(id) || 0; if (d < 12) for (const c of folderChildren(id)) n += total(c.id, d + 1); memo.set(id, n); return n; };
   return { direct, none, total };
 }
-function selectFolder(key) { S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary(); if (cardMode()) window.scrollTo({ top: 0 }); }
+function selectFolder(key) { S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary(); if (cardMode()) scrollPageTop(); }
 const NARROW = window.matchMedia ? window.matchMedia("(max-width: 899px)") : { matches: false };
 function cardMode() { return LOCAL.view !== "list" && NARROW.matches; }
 const SAFE_FEN = /^[pnbrqkPNBRQK1-8\/]+$/;
@@ -1142,7 +1149,7 @@ function renderGrid(list) {
     const nf = favCount();
     if (nf) cards.prepend(folderCard("fav", FAV_NAME, nf, 0, () => selectFolder("fav")));
     if (none) cards.append(folderCard("none", "未分類", none, 0, () => selectFolder("none")));
-    cards.append(folderCard("all", "すべての棋譜", S.games.size, 0, () => { S.cardAll = true; S.limit = 150; renderLibrary(); window.scrollTo({ top: 0 }); }));
+    cards.append(folderCard("all", "すべての棋譜", S.games.size, 0, () => { S.cardAll = true; S.limit = 150; renderLibrary(); scrollPageTop(); }));
     grid.append(cards);
     if (!S.games.size && S.loaded) grid.append(h("p", { class: "hint", text: "まだ棋譜がありません。上の「取り込む」か「手入力」から始めてください。" }));
     renderSelBar();
@@ -1621,7 +1628,7 @@ function selectGame(id, silent) {
   S.selId = id;
   if (!silent) for (const b of document.querySelectorAll("#list .item")) b.setAttribute("aria-current", "false");
   renderLibrary();
-  if (!silent && !window.matchMedia("(min-width: 900px)").matches) window.scrollTo({ top: 0 });
+  if (!silent && !window.matchMedia("(min-width: 900px)").matches) scrollPageTop();
 }
 
 async function setThumbHere() {

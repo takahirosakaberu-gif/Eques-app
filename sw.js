@@ -1,7 +1,7 @@
 /* Eques service worker: keeps the app usable with no signal.
    When a new version is published, change VERSION (and the file names in ASSETS).
    The new version takes over the next time the app is opened. */
-const VERSION = 1;
+const VERSION = 2;
 const CACHE = "eques-v" + VERSION;
 const ASSETS = [
   "./",
