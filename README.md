@@ -1,1 +1,49 @@
-# Eques-app
+# Eques
+
+チェスの棋譜を保存・分類・再生する書庫（Web アプリ）。iPad では Safari で開いて「ホーム画面に追加」すると、アプリとして全画面で使えます。
+
+- このリポジトリ（公開）には、アプリの仕組みだけが入っています。棋譜や個人のデータは入っていません。
+- 棋譜は各端末の中（IndexedDB）と、持ち主の **非公開** リポジトリ（`eques-data`）に保存されます。
+- 接続に使う鍵（fine-grained personal access token）は、端末の中にだけ保存されます。
+
+## ファイル
+
+| ファイル | 役割 |
+| --- | --- |
+| `index.html` | 画面の骨組み |
+| `app-vN.js` / `style-vN.css` | アプリ本体と見た目（N は版番号） |
+| `sw.js` | 電波がなくても起動できるようにする仕組み（Service Worker） |
+| `manifest.webmanifest`, `icons/` | ホーム画面用の名前とアイコン |
+| `vendor/chess-0.10.3.js` | 指し手の判定（chess.js 0.10.3, BSD-2-Clause, © Jeff Hlywa） |
+
+## 新しい版を出すとき
+
+`python3 tools/bump_version.py` を実行すると、下の 1〜4 をまとめて行います。
+
+1. `app-vN.js` と `style-vN.css` の N を 1 つ増やした名前に変える。
+2. `app-vN.js` の中の `const APP_VERSION = N;` を同じ数にする。
+3. `index.html` の 2 か所の参照を新しい名前にする。
+4. `sw.js` の `const VERSION = N;` を同じ数にする。
+5. コミットすると数分で GitHub Pages に反映され、アプリを閉じて開き直すと新しい版になります（設定画面とバックアップ画面に「第N版」と出ます）。
+
+## データ（eques-data）の形
+
+| ファイル | 中身 |
+| --- | --- |
+| `meta.json` | フォルダと、iPad・Mac で共有する設定 |
+| `games/<年>-<月>-<番号>.json` | 棋譜の一覧用の情報（1 ファイル 250 局まで） |
+| `pgn/<年>-<月>-<番号>.json` | 同じ棋譜の PGN 本文 |
+
+各記録は `{ v: 値, t: 項目ごとの更新時刻, b: 作成時刻, x: 削除時刻, k: ファイルの区分 }` の形です。2 台の端末の変更は項目ごとに新しいほうを採り、削除の印（`x`）が付いた記録は復活しません。保存のたびに 1 回のコミットが作られます。
+
+## 試験（tools/）
+
+GitHub API を真似た試験環境（`tools/mockgh.py`）で、iPad mini の画面の大きさを使って確かめます。Python と Playwright が要ります。
+
+```
+python3 tools/t1_setup.py     # 初回設定・移行・2 台目の接続
+python3 tools/t2_sync.py      # Mac と iPad の同時編集・削除・取り込み・鍵の期限切れ
+python3 tools/t3_offline.py   # 電波なしでの起動と再生・復帰・版の更新
+```
+
+`tools/sample-migration.json` は試験用の見本データで、持ち主の棋譜ではありません。

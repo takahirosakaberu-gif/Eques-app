@@ -1,0 +1,25 @@
+{
+  "name": "Eques",
+  "short_name": "Eques",
+  "description": "チェスの棋譜を保存・分類・再生する書庫",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#edf0ec",
+  "theme_color": "#f8faf7",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
