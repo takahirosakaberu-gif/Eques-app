@@ -59,6 +59,7 @@ python3 tools/t1_setup.py     # 初回設定・移行・2 台目の接続
 python3 tools/t2_sync.py      # Mac と iPad の同時編集・削除・取り込み・鍵の期限切れ
 python3 tools/t3_offline.py   # 電波なしでの起動と再生・復帰・版の更新
 python3 tools/t4_versions.py  # 一つ前の版に戻す・最新版に戻る・電波なし・更新の履歴
+python3 tools/t5_resume.py    # 開き直すと、最後に開いていた棋譜を最後の手から再開
 ```
 
 `tools/sample-migration.json` は試験用の見本データで、持ち主の棋譜ではありません。

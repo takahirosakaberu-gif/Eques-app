@@ -2,8 +2,8 @@
    tools/bump_version.py changes VERSION and PREV. The new version takes over the next
    time the app is opened; the previous one (index-prev.html, app-vPREV.js, style-vPREV.css)
    is saved too, so that a device can go back to it from the settings screen, even offline. */
-const VERSION = 7;
-const PREV = 6;
+const VERSION = 8;
+const PREV = 7;
 const CACHE = "eques-v" + VERSION;
 const ASSETS = [
   "./",

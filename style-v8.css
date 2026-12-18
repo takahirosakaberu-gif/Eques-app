@@ -60,7 +60,7 @@ button, a, label, select, summary { touch-action: manipulation; }
 
 /* The status bar style is "default" (index.html): with "black-translucent" iPadOS 26 blurs the top of the screen. */
 :root { --top-pad: env(safe-area-inset-top, 0px); }
-.masthead { flex: none; position: relative; padding-top: var(--top-pad); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
+.masthead { position: sticky; top: 0; padding-top: var(--top-pad); z-index: 9; background: var(--panel); border-bottom: 1px solid var(--line); }
 .masthead-inner { max-width: 1320px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
 .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
 .brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 1.45rem; letter-spacing: 0.08em; margin: 0; }
@@ -77,7 +77,7 @@ main { max-width: 1320px; margin: 0 auto; padding-block: 18px calc(40px + env(sa
 .lib { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) { .lib { grid-template-columns: minmax(260px, 310px) minmax(0, 1fr); align-items: start; } }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-@media (min-width: 900px) { .side { position: sticky; top: 18px; max-height: calc(var(--scroller-h, 100vh) - 36px); overflow-y: auto; } }
+@media (min-width: 900px) { .side { position: sticky; top: calc(var(--mast-h, 70px) + 18px); max-height: calc(100vh - var(--mast-h, 70px) - 36px); overflow-y: auto; } }
 .search { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row > * { min-width: 0; }
@@ -413,13 +413,10 @@ body.touch .wood { height: 58px; }
 .toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 0.88rem; box-shadow: var(--shadow); z-index: 20; max-width: calc(100% - 32px); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* ---- PWA shell ---- */
-/* iPadOS 26 blurs the top edge while the page itself scrolls, so the page stays still and only .scroller moves. */
-html { -webkit-text-size-adjust: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
-/* iPadOS fills the top of the screen with the page colour and fades it into the content below.
-   The page colour is the masthead's, so that fade is invisible; the content keeps --bg. */
-html, body { background: var(--panel); }
-body { height: 100%; margin: 0; overflow: hidden; display: flex; flex-direction: column; }
-.scroller { background: var(--bg); flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+/* The page scrolls as a whole and the masthead sticks to the top edge, edge to edge (body has no margin).
+   iPadOS 26 then paints the status bar area in the masthead's colour instead of blurring the top. */
+html { -webkit-text-size-adjust: 100%; }
+body { min-height: 100vh; margin: 0; }
 .sync-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding-inline: 12px; color: var(--muted); }
 .sync-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
 .sync-chip.warn .dot { background: #c9922e; }

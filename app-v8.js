@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 6;
+const APP_VERSION = 8;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -610,12 +610,12 @@ const LOCAL_DEFAULT = { text: COARSE ? "large" : "standard", touchNav: true, vie
 let LOCAL = { ...LOCAL_DEFAULT };
 try { const c = JSON.parse(localStorage.getItem("kifu-local") || "null"); if (c) LOCAL = { ...LOCAL_DEFAULT, ...c }; } catch (e) { /* defaults */ }
 const TEXT_SIZE = { standard: "16px", large: "17.5px", xlarge: "19px" };
-// The page itself never scrolls (iPadOS 26 would blur the top edge); #scroller does.
-function scrollPageTop() { const s = document.getElementById("scroller"); if (s) s.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 }); }
-(function watchScroller() {
-  const s = document.getElementById("scroller"); if (!s) return;
-  const set = () => document.documentElement.style.setProperty("--scroller-h", s.clientHeight + "px");
-  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(s); else window.addEventListener("resize", set);
+function scrollPageTop() { window.scrollTo({ top: 0 }); }
+// The sticky masthead's height, for the sticky side column below it.
+(function watchMasthead() {
+  const m = document.querySelector(".masthead"); if (!m) return;
+  const set = () => document.documentElement.style.setProperty("--mast-h", m.offsetHeight + "px");
+  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(m); else window.addEventListener("resize", set);
 })();
 function applyLocal() { document.body.classList.toggle("touch", COARSE); document.documentElement.style.fontSize = TEXT_SIZE[LOCAL.text] || "16px"; document.body.dataset.view = LOCAL.view === "list" ? "list" : "cards"; }
 function saveLocal(patch) { LOCAL = { ...LOCAL, ...patch }; applyLocal(); try { localStorage.setItem("kifu-local", JSON.stringify(LOCAL)); } catch (e) { /* ignore */ } }
@@ -1476,10 +1476,10 @@ let replay = null;
 const D = {};
 function buildDetailShell(host) {
   host.textContent = ""; D.id = null; D.headSig = null; D.favBtn = null;
-  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
+  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
-  replay = new Replay(bcol, { onMove: () => {} });
+  replay = new Replay(bcol, { onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); } });
   D.head = h("div", { class: "match-head" });
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
@@ -1520,7 +1520,7 @@ function renderDetail() {
   const g = S.games.get(S.selId);
   if (!g) return;
   if (D.id !== S.selId) {
-    D.id = S.selId; D.noteDirty = false; D.pgn = null;
+    D.id = S.selId; D.noteDirty = false; D.pgn = null; rememberOpen(S.selId);
     D.note.value = g.note || ""; D.noteSave.disabled = true;
     loadGameBoard(S.selId);
   }
@@ -1598,6 +1598,23 @@ function renderTagEditor(g) {
   } else if (!(g.tags || []).length) box.append(h("span", { class: "hint", text: "なし" }));
 }
 
+/* ---------- resume: where each game was left, and which game was open (this device only) ---------- */
+const RESUME_KEY = "eques-resume", RESUME_MAX = 500;
+const RESUME = (() => {
+  try { const r = JSON.parse(localStorage.getItem(RESUME_KEY) || "null"); if (r && typeof r === "object") return { open: r.open || null, plies: r.plies && typeof r.plies === "object" ? r.plies : {} }; } catch (e) { /* none */ }
+  return { open: null, plies: {} };
+})();
+function saveResume() { try { localStorage.setItem(RESUME_KEY, JSON.stringify(RESUME)); } catch (e) { /* ignore */ } }
+function rememberPly(id, ply) {
+  if (!id || RESUME.plies[id] === ply) return;
+  delete RESUME.plies[id]; RESUME.plies[id] = ply;            // newest last, so the oldest are dropped first
+  const keys = Object.keys(RESUME.plies);
+  if (keys.length > RESUME_MAX) for (const k of keys.slice(0, keys.length - RESUME_MAX)) delete RESUME.plies[k];
+  saveResume();
+}
+function rememberOpen(id) { if (RESUME.open === (id || null)) return; RESUME.open = id || null; saveResume(); }
+S.resumeId = RESUME.open;                                     // reopened once the games are loaded
+
 async function loadGameBoard(id) {
   D.status.textContent = "棋譜を開いています…";
   try {
@@ -1616,7 +1633,8 @@ async function loadGameBoard(id) {
     if (S.selId !== id) return;
     D.pgn = parsed.pgn;
     replay.board.setFlip(autoFlipFor(S.games.get(id)));
-    replay.load(parsed, 0);
+    replay.gameId = id;
+    replay.load(parsed, RESUME.plies[id] || 0);
     D.status.textContent = COARSE ? (LOCAL.touchNav ? "盤の右半分を軽く叩くと進み、左半分で戻ります。左右のスワイプでも動かせます。" : "") : "← → キーやマウスホイールでも一手ずつ動かせます。F キーで盤を反転します。";
   } catch (e) {
     if (S.selId === id) D.status.textContent = "棋譜を読み込めませんでした。通信状況を確かめてください。";
@@ -2468,6 +2486,7 @@ function subscribeAll() {
     const m = new Map();
     for (const d of snap.docs) m.set(d.id, d.data());
     S.games = m; S.loaded = true;
+    if (S.resumeId) { if (S.games.has(S.resumeId) && !S.selId) S.selId = S.resumeId; S.resumeId = null; }
     if (S.selId && !S.games.has(S.selId) && D.id === S.selId) { S.selId = null; D.id = null; }
     scheduleRender();
   });
