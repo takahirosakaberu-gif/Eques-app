@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 5;
+const APP_VERSION = 7;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -610,12 +610,12 @@ const LOCAL_DEFAULT = { text: COARSE ? "large" : "standard", touchNav: true, vie
 let LOCAL = { ...LOCAL_DEFAULT };
 try { const c = JSON.parse(localStorage.getItem("kifu-local") || "null"); if (c) LOCAL = { ...LOCAL_DEFAULT, ...c }; } catch (e) { /* defaults */ }
 const TEXT_SIZE = { standard: "16px", large: "17.5px", xlarge: "19px" };
-// The page itself never scrolls (iPadOS 26 would blur the top edge); #scroller does.
-function scrollPageTop() { const s = document.getElementById("scroller"); if (s) s.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 }); }
-(function watchScroller() {
-  const s = document.getElementById("scroller"); if (!s) return;
-  const set = () => document.documentElement.style.setProperty("--scroller-h", s.clientHeight + "px");
-  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(s); else window.addEventListener("resize", set);
+function scrollPageTop() { window.scrollTo({ top: 0 }); }
+// The sticky masthead's height, for the sticky side column below it.
+(function watchMasthead() {
+  const m = document.querySelector(".masthead"); if (!m) return;
+  const set = () => document.documentElement.style.setProperty("--mast-h", m.offsetHeight + "px");
+  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(m); else window.addEventListener("resize", set);
 })();
 function applyLocal() { document.body.classList.toggle("touch", COARSE); document.documentElement.style.fontSize = TEXT_SIZE[LOCAL.text] || "16px"; document.body.dataset.view = LOCAL.view === "list" ? "list" : "cards"; }
 function saveLocal(patch) { LOCAL = { ...LOCAL, ...patch }; applyLocal(); try { localStorage.setItem("kifu-local", JSON.stringify(LOCAL)); } catch (e) { /* ignore */ } }

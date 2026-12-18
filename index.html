@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v6.css">
+<link rel="stylesheet" href="./style-v7.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 6, "previous": 5, "history": [
+<script type="application/json" id="eques-versions">{"current": 7, "previous": 6, "history": [
+  {"v": 7, "date": "2026-12-18", "note": "画面上端のぼかしを直した（法人税法のアプリと同じく、ページ全体をスクロールさせ、上の帯を画面の上端と左右の端に貼り付けた）"},
   {"v": 6, "date": "2026-12-18", "note": "画面上端のにじみを直した（ページの地の色を上の帯と同じ色にし、中身の部分にだけ今までの地の色を敷いた）"},
   {"v": 5, "date": "2026-12-18", "note": "画面上端のぼかしを根本から直した（時計の帯の扱いを法人税法のアプリと同じ default にし、第4版で下げた上の帯を元の高さに戻した）"},
   {"v": 4, "date": "2026-12-18", "note": "iPad で画面上端の文字がぼやけるのを直した（上の帯の中身を、iPadOS が上端にかけるぼかしの範囲より下にずらした）"},
@@ -29,7 +30,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 5) location.replace("./index-prev.html");
+    if (want && want === 6) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -51,7 +52,6 @@
   </div>
 </header>
 
-<div class="scroller" id="scroller">
 <main>
   <div id="notice" class="banner" hidden></div>
 
@@ -172,13 +172,12 @@
     </div>
   </section>
 </main>
-</div>
 <datalist id="taglist"></datalist>
 <datalist id="playerlist"></datalist>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v6.js"></script>
+<script src="./app-v7.js"></script>
 </body>
 </html>
