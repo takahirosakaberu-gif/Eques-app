@@ -99,7 +99,6 @@ select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; ba
 .mini-tag { font-size: 0.7rem; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; color: var(--muted); }
 .res { font-family: var(--f-mono); font-size: 0.74rem; border-radius: 4px; padding: 0 5px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
 .more { padding: 10px; text-align: center; }
-.bulk { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; font-size: 0.85rem; }
 
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--accent); }
@@ -129,7 +128,8 @@ input[type="text"], input[type="search"], input[type="date"] { border: 1px solid
 .tagedit input { flex: 1 1 120px; min-width: 0; width: 120px; }
 .back { display: none; }
 @media (max-width: 899px) {
-  .lib.has-sel .side { display: none; }
+  .lib.has-sel .side { display: contents; }                 /* keeps the drawer reachable while a game is open */
+  .lib.has-sel .side > :not(.drawer) { display: none; }
   .lib:not(.has-sel) .detail { display: none; }
   .back { display: inline-block; margin-bottom: 10px; }
 }
@@ -326,7 +326,7 @@ body.touch details.box > summary { padding: 12px 14px; font-size: 0.9rem; }
 .mini .mg.b { fill: var(--pc-black); }
 .grid, .cardtools { display: none; }
 @media (max-width: 899px) {
-  body[data-view="cards"] #folders-box, body[data-view="cards"] #list, body[data-view="cards"] #crumbs .subfolders { display: none; }
+  body[data-view="cards"] #list, body[data-view="cards"] #crumbs .subfolders { display: none; }
   body[data-view="cards"] .grid { display: grid; gap: 22px; }
   body[data-view="cards"] .cardtools { display: flex; }
   body[data-view="cards"] .crumbs .path { font-size: 1.35rem; }
@@ -441,3 +441,21 @@ table.mig th, table.mig td { border-bottom: 1px solid var(--line); padding: 6px 
 .ver-history .ver-h { font-weight: 600; }
 .ver-history .ver-d { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; align-self: center; }
 .ver-history .ver-n { grid-column: 1 / -1; margin: 2px 0 0; font-size: 0.88rem; }
+
+/* ---- folder list: drawer (narrow) / column that can be hidden (wide) ---- */
+.menu-btn { flex: none; min-width: 44px; padding-inline: 10px; font-size: 1.1rem; line-height: 1; }
+#folders-box > summary { justify-content: flex-start; gap: 8px; }
+#folders-box > summary .add-btn { margin-left: auto; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 1.1rem; line-height: 1; cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
+body.touch #folders-box > summary .add-btn { width: 40px; height: 40px; }
+.drawer-scrim { position: fixed; inset: 0; z-index: 24; background: rgba(10, 16, 13, 0.4); }
+@media (max-width: 899px) {
+  .drawer { position: fixed; z-index: 25; top: 0; bottom: 0; left: 0; width: min(340px, 86vw); overflow-y: auto; overscroll-behavior: contain;
+    padding: calc(var(--top-pad) + 12px) 12px calc(12px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    background: var(--bg); box-shadow: 4px 0 24px rgba(0, 0, 0, 0.25);
+    transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s linear 0.22s; }
+  body.drawer-open .drawer { transform: none; visibility: visible; transition: transform 0.22s ease; }
+}
+@media (min-width: 900px) {
+  .lib.side-hidden { grid-template-columns: minmax(0, 1fr); }
+  .lib.side-hidden .side { display: none; }
+}

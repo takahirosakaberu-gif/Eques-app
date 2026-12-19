@@ -14,11 +14,11 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v7.css">
+<link rel="stylesheet" href="./style-v8.css">
 <!-- eques:prev -->
 <script>
-/* 一つ前の版（第7版）のページ。この端末で戻していなければ最新版へ。 */
-(function () { try { if ((+localStorage.getItem("eques-use-prev") || 0) !== 7) location.replace("./"); } catch (e) {} })();
+/* 一つ前の版（第8版）のページ。この端末で戻していなければ最新版へ。 */
+(function () { try { if ((+localStorage.getItem("eques-use-prev") || 0) !== 8) location.replace("./"); } catch (e) {} })();
 </script>
 <!-- /eques:prev -->
 </head>
@@ -163,10 +163,10 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v7.js"></script>
+<script src="./app-v8.js"></script>
 <div id="eques-prev-bar" role="status" style="position:fixed;z-index:60;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);padding:6px 6px 6px 14px;border-radius:999px;background:#1b2420;color:#f8faf7;font:14px/1.4 -apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)">
-  <span>一つ前の版（第7版）で表示しています</span>
-  <button type="button" style="font:inherit;border:0;border-radius:999px;padding:7px 14px;background:#f8faf7;color:#1b2420;cursor:pointer" onclick="try{localStorage.removeItem('eques-use-prev')}catch(e){};location.replace('./')">最新の第8版に戻す</button>
+  <span>一つ前の版（第8版）で表示しています</span>
+  <button type="button" style="font:inherit;border:0;border-radius:999px;padding:7px 14px;background:#f8faf7;color:#1b2420;cursor:pointer" onclick="try{localStorage.removeItem('eques-use-prev')}catch(e){};location.replace('./')">最新の第9版に戻す</button>
 </div>
 </body>
 </html>

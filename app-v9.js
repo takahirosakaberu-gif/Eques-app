@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 7;
+const APP_VERSION = 9;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -617,7 +617,7 @@ function scrollPageTop() { window.scrollTo({ top: 0 }); }
   const set = () => document.documentElement.style.setProperty("--mast-h", m.offsetHeight + "px");
   set(); if (window.ResizeObserver) new ResizeObserver(set).observe(m); else window.addEventListener("resize", set);
 })();
-function applyLocal() { document.body.classList.toggle("touch", COARSE); document.documentElement.style.fontSize = TEXT_SIZE[LOCAL.text] || "16px"; document.body.dataset.view = LOCAL.view === "list" ? "list" : "cards"; }
+function applyLocal() { const lib = document.getElementById("lib"); if (lib) lib.classList.toggle("side-hidden", LOCAL.side === false); document.body.classList.toggle("touch", COARSE); document.documentElement.style.fontSize = TEXT_SIZE[LOCAL.text] || "16px"; document.body.dataset.view = LOCAL.view === "list" ? "list" : "cards"; }
 function saveLocal(patch) { LOCAL = { ...LOCAL, ...patch }; applyLocal(); try { localStorage.setItem("kifu-local", JSON.stringify(LOCAL)); } catch (e) { /* ignore */ } }
 function myNames() { return String(SET.names || "").split(/[,、，\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean); }
 function isMine(name) { const n = String(name || "").trim().toLowerCase(); return !!n && myNames().includes(n); }
@@ -796,7 +796,7 @@ class Replay {
     // touch: tap the right half to go forward, the left half to go back; swipe left/right as well
     let t0 = null;
     this.wrap.addEventListener("pointerdown", e => {
-      if (e.pointerType === "mouse" || !LOCAL.touchNav || this.fens.length < 2) { t0 = null; return; }
+      if (e.pointerType === "mouse" || !LOCAL.touchNav || this.fens.length < 2 || e.clientX <= EDGE) { t0 = null; return; }
       t0 = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     });
     this.wrap.addEventListener("pointercancel", () => { t0 = null; });
@@ -1034,6 +1034,45 @@ function folderCounts() {
 }
 function selectFolder(key) { S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary(); if (cardMode()) scrollPageTop(); }
 const NARROW = window.matchMedia ? window.matchMedia("(max-width: 899px)") : { matches: false };
+/* ---------- folder list: a drawer on narrow screens, a column that can be hidden on wide ones ---------- */
+const EDGE = 24;                                               // px from the left edge where a swipe opens the folder list
+function drawerOpen() { return document.body.classList.contains("drawer-open"); }
+function setDrawer(open) {
+  document.body.classList.toggle("drawer-open", !!open);
+  $("#drawer-scrim").hidden = !open;
+  $("#menu-btn").setAttribute("aria-expanded", String(!!open));
+}
+function showFolders() { if (NARROW.matches) setDrawer(true); else if (LOCAL.side === false) saveLocal({ side: true }); }
+function toggleFolders() {
+  if (NARROW.matches) setDrawer(!drawerOpen());
+  else saveLocal({ side: LOCAL.side === false });
+  $("#menu-btn").setAttribute("aria-expanded", String(NARROW.matches ? drawerOpen() : LOCAL.side !== false));
+}
+$("#menu-btn").addEventListener("click", toggleFolders);
+$("#drawer-scrim").addEventListener("click", () => setDrawer(false));
+$("#folder-add").addEventListener("click", e => {
+  e.preventDefault(); e.stopPropagation();                     // inside <summary>: do not fold the box
+  newFolderSheet(!isVirtual(S.folder) && S.folders.has(S.folder) ? S.folder : "");
+});
+(function edgeSwipe() {
+  let s = null;
+  const blocked = () => document.querySelector(".overlay") || document.body.classList.contains("in-setup");
+  document.addEventListener("touchstart", e => {
+    s = null;
+    if (e.touches.length !== 1 || blocked()) return;
+    const t = e.touches[0], open = drawerOpen();
+    if (open || t.clientX <= EDGE) s = { x: t.clientX, y: t.clientY, open };
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", e => {
+    if (!s) return;
+    const t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }
+    if (!s.open && dx > 50) { s = null; showFolders(); }
+    else if (s.open && dx < -50) { s = null; setDrawer(false); }
+  }, { passive: true, capture: true });
+  document.addEventListener("touchend", () => { s = null; }, { passive: true, capture: true });
+})();
+if (NARROW.addEventListener) NARROW.addEventListener("change", () => setDrawer(false));
 function cardMode() { return LOCAL.view !== "list" && NARROW.matches; }
 const SAFE_FEN = /^[pnbrqkPNBRQK1-8\/]+$/;
 function miniBoard(fen, flip) {
@@ -1176,7 +1215,10 @@ function renderFolders() {
     for (let d = 1; d <= depth; d++) { const gd = h("span", { class: "guide" }); gd.style.left = (11 + (d - 1) * 18) + "px"; wrap.append(gd); }
     const pad = h("span", { style: `flex:none;width:${depth * 18}px` });
     const caret = h("button", { class: "caret" + (opts.kids ? "" : " none"), type: "button", "aria-label": opts.open ? "閉じる" : "開く", "aria-expanded": opts.kids ? String(!!opts.open) : null, tabindex: opts.kids ? null : "-1", onclick: () => toggleCollapse(key) }, opts.open ? "▾" : "▸");
-    const b = h("button", { class: "frow", type: "button", "aria-current": S.folder === key ? "true" : "false", onclick: () => selectFolder(key) });
+    const b = h("button", { class: "frow", type: "button", "aria-current": S.folder === key ? "true" : "false", onclick: () => {
+      if (NARROW.matches) { if (S.selId) { S.selId = null; rememberOpen(null); } setDrawer(false); }
+      selectFolder(key);
+    } });
     if (opts.folder) b.append(folderIcon());
     b.append(h("span", { class: "nm", text: label }), h("span", { class: "n", text: n.toLocaleString() }));
     wrap.append(pad); if (!opts.special) wrap.append(caret); wrap.append(b);
@@ -1236,13 +1278,11 @@ function renderCrumbs(count) {
 function renderFolderActions() {
   const box = $("#factions"); if (!box) return;
   box.textContent = "";
+  $("#folder-add").hidden = !(S.db && S.canWrite);
   if (!S.db || !S.canWrite) return;
-  const isFolder = !isVirtual(S.folder) && S.folders.has(S.folder);
-  box.append(h("button", { class: "btn", type: "button", onclick: () => newFolderSheet(isFolder ? S.folder : "") }, isFolder ? "＋ この中にフォルダ" : "＋ 新しいフォルダ"));
   if (cardMode() && !(S.folder === "all" && !S.cardAll && !activeFilterCount())) {
     box.append(h("button", { class: "btn" + (S.selecting ? " primary" : ""), type: "button", onclick: () => { S.selecting = !S.selecting; S.picked = new Set(); renderLibrary(); } }, S.selecting ? "選択をやめる" : "選んで移動"));
   }
-  if (isFolder) box.append(h("button", { class: "btn", type: "button", onclick: () => folderMenu(S.folder) }, "⋯ このフォルダ"));
 }
 /* ---------- sheets ---------- */
 function closeSheet() { const o = $("#sheet-overlay"); if (o) o.remove(); }
@@ -1377,7 +1417,6 @@ function folderMenu(id) {
     h("div", { class: "menu-list" },
       h("button", { class: "mitem", type: "button", onclick: () => { closeSheet(); selectFolder(id); } }, "開く"),
       h("button", { class: "mitem", type: "button", onclick: () => { closeSheet(); moveFolder(id); } }, "別のフォルダの中へ移す（階層を変える）"),
-      h("button", { class: "mitem", type: "button", onclick: () => { closeSheet(); newFolderSheet(id); } }, "この中に新しいフォルダを作る"),
       f.cover ? h("button", { class: "mitem", type: "button", onclick: async () => { try { await withRetry(() => S.db.doc("folders/" + id).update({ cover: "" })); toast("表紙を自動に戻しました"); closeSheet(); } catch (e) { toast(errText(e)); } } }, "表紙を自動に戻す") : null),
     h("div", { class: "row" }, del)), "#fm-name");
 }
@@ -1425,10 +1464,6 @@ function renderLibrary() {
   $("#clear").hidden = !nAct;
   const active = !!(nAct || S.folder !== "all");
   const list = filtered();
-  const bulk = $("#bulk");
-  bulk.hidden = !((cardMode() ? nAct > 0 : active) && list.length && S.canWrite && S.db);
-  if (!S.bulkBusy) $("#bulk-label").textContent = `表示中の ${list.length.toLocaleString()} 局をまとめて`;
-  replaceSelect("bulk-folder", "未分類に戻す", !isVirtual(S.folder) ? S.folder : "");
 
   renderCrumbs(list.length);
   if (cardMode()) renderGrid(list);
@@ -1476,10 +1511,10 @@ let replay = null;
 const D = {};
 function buildDetailShell(host) {
   host.textContent = ""; D.id = null; D.headSig = null; D.favBtn = null;
-  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
+  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
-  replay = new Replay(bcol, { onMove: () => {} });
+  replay = new Replay(bcol, { onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); } });
   D.head = h("div", { class: "match-head" });
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
@@ -1520,7 +1555,7 @@ function renderDetail() {
   const g = S.games.get(S.selId);
   if (!g) return;
   if (D.id !== S.selId) {
-    D.id = S.selId; D.noteDirty = false; D.pgn = null;
+    D.id = S.selId; D.noteDirty = false; D.pgn = null; rememberOpen(S.selId);
     D.note.value = g.note || ""; D.noteSave.disabled = true;
     loadGameBoard(S.selId);
   }
@@ -1598,6 +1633,23 @@ function renderTagEditor(g) {
   } else if (!(g.tags || []).length) box.append(h("span", { class: "hint", text: "なし" }));
 }
 
+/* ---------- resume: where each game was left, and which game was open (this device only) ---------- */
+const RESUME_KEY = "eques-resume", RESUME_MAX = 500;
+const RESUME = (() => {
+  try { const r = JSON.parse(localStorage.getItem(RESUME_KEY) || "null"); if (r && typeof r === "object") return { open: r.open || null, plies: r.plies && typeof r.plies === "object" ? r.plies : {} }; } catch (e) { /* none */ }
+  return { open: null, plies: {} };
+})();
+function saveResume() { try { localStorage.setItem(RESUME_KEY, JSON.stringify(RESUME)); } catch (e) { /* ignore */ } }
+function rememberPly(id, ply) {
+  if (!id || RESUME.plies[id] === ply) return;
+  delete RESUME.plies[id]; RESUME.plies[id] = ply;            // newest last, so the oldest are dropped first
+  const keys = Object.keys(RESUME.plies);
+  if (keys.length > RESUME_MAX) for (const k of keys.slice(0, keys.length - RESUME_MAX)) delete RESUME.plies[k];
+  saveResume();
+}
+function rememberOpen(id) { if (RESUME.open === (id || null)) return; RESUME.open = id || null; saveResume(); }
+S.resumeId = RESUME.open;                                     // reopened once the games are loaded
+
 async function loadGameBoard(id) {
   D.status.textContent = "棋譜を開いています…";
   try {
@@ -1616,7 +1668,8 @@ async function loadGameBoard(id) {
     if (S.selId !== id) return;
     D.pgn = parsed.pgn;
     replay.board.setFlip(autoFlipFor(S.games.get(id)));
-    replay.load(parsed, 0);
+    replay.gameId = id;
+    replay.load(parsed, RESUME.plies[id] || 0);
     D.status.textContent = COARSE ? (LOCAL.touchNav ? "盤の右半分を軽く叩くと進み、左半分で戻ります。左右のスワイプでも動かせます。" : "") : "← → キーやマウスホイールでも一手ずつ動かせます。F キーで盤を反転します。";
   } catch (e) {
     if (S.selId === id) D.status.textContent = "棋譜を読み込めませんでした。通信状況を確かめてください。";
@@ -2051,33 +2104,9 @@ $("#clear").addEventListener("click", () => { S.q = ""; $("#q").value = ""; S.ta
 $("#player").addEventListener("input", e => { S.player = e.target.value; S.limit = 150; renderLibrary(); });
 $("#color").addEventListener("change", e => { S.color = e.target.value; renderLibrary(); });
 $("#result").addEventListener("change", e => { S.result = e.target.value; renderLibrary(); });
-$("#bulk").addEventListener("click", async e => {
-  if (!e.target.closest("#bulk-move") || !S.db || S.bulkBusy) return;
-  const target = $("#bulk-folder").value || "";
-  const list = filtered().filter(g => (g.folder || "") !== target);
-  if (!list.length) { toast("移す棋譜はありません"); return; }
-  S.bulkBusy = true; const btn = $("#bulk-move"); btn.disabled = true;
-  let failed = 0;
-  await runPool(list, 3, async (g) => { try { await withRetry(() => S.db.doc("games/" + g.id).update({ folder: target, updatedAt: Date.now() })); } catch (e) { failed++; } },
-    (n) => { $("#bulk-label").textContent = `${n} / ${list.length} 局を移しています…`; });
-  S.bulkBusy = false; btn.disabled = false;
-  toast(failed ? `${failed} 局は移せませんでした` : `${list.length} 局を「${target ? folderPath(target) : "未分類"}」へ移しました`);
-  renderLibrary();
-});
 function savePrefs() { try { localStorage.setItem("kifu-prefs", JSON.stringify({ sort: S.sort, folder: S.folder })); } catch (e) { /* ignore */ } }
-try { const pr = JSON.parse(localStorage.getItem("kifu-prefs") || "null"); if (pr) { if (pr.sort) { S.sort = pr.sort; $("#sort").value = pr.sort; if ($("#sort").value !== pr.sort) { S.sort = "created-desc"; $("#sort").value = S.sort; } } if (pr.folder) S.folder = pr.folder; } } catch (e) { /* ignore */ }
+try { const pr = JSON.parse(localStorage.getItem("kifu-prefs") || "null"); if (pr) { if (pr.folder) S.folder = pr.folder; } /* the sort order stays "created-desc" while the filter box is hidden */ } catch (e) { /* ignore */ }
 if (cardMode()) S.folder = "all";
-$("#bulk-go").addEventListener("click", async () => {
-  const tag = parseTags($("#bulk-tag").value)[0]; if (!tag || !S.db) return;
-  const list = filtered().filter(g => !(g.tags || []).includes(tag));
-  const btn = $("#bulk-go"); btn.disabled = true; S.bulkBusy = true;
-  let failed = 0;
-  await runPool(list, 3, async (g) => { try { await withRetry(() => S.db.doc("games/" + g.id).update({ tags: [...(g.tags || []), tag], updatedAt: Date.now() })); } catch (e) { failed++; } },
-    (n) => { $("#bulk-label").textContent = `${n} / ${list.length} 局にタグを付けています…`; });
-  btn.disabled = false; S.bulkBusy = false; $("#bulk-tag").value = "";
-  toast(failed ? `${failed} 局は付けられませんでした` : `${list.length} 局に「${tag}」を付けました`);
-  renderLibrary();
-});
 $("#pgn-file").addEventListener("change", async e => {
   const files = Array.from(e.target.files || []);
   e.target.value = "";
@@ -2468,6 +2497,7 @@ function subscribeAll() {
     const m = new Map();
     for (const d of snap.docs) m.set(d.id, d.data());
     S.games = m; S.loaded = true;
+    if (S.resumeId) { if (S.games.has(S.resumeId) && !S.selId) S.selId = S.resumeId; S.resumeId = null; }
     if (S.selId && !S.games.has(S.selId) && D.id === S.selId) { S.selId = null; D.id = null; }
     scheduleRender();
   });

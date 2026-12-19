@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v8.css">
+<link rel="stylesheet" href="./style-v9.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 8, "previous": 7, "history": [
+<script type="application/json" id="eques-versions">{"current": 9, "previous": 8, "history": [
+  {"v": 9, "date": "2026-12-19", "note": "フォルダ一覧を引き出し式に（iPad は左端からスワイプ、PC は左上の ☰ で出し入れ）。フォルダの追加を箱の右上の ＋ だけにし、作る場所を選べるようにした。絞り込みと並び順を隠し、「表示中の局をまとめて」を消し、検索窓の案内文を消した"},
   {"v": 8, "date": "2026-12-18", "note": "棋譜を途中から再開できるようにした（棋譜ごとに最後に表示していた手と、最後に開いていた棋譜をこの端末に覚え、開き直すとそこから表示する）"},
   {"v": 7, "date": "2026-12-18", "note": "画面上端のぼかしを直した（法人税法のアプリと同じく、ページ全体をスクロールさせ、上の帯を画面の上端と左右の端に貼り付けた）"},
   {"v": 6, "date": "2026-12-18", "note": "画面上端のにじみを直した（ページの地の色を上の帯と同じ色にし、中身の部分にだけ今までの地の色を敷いた）"},
@@ -31,7 +32,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 7) location.replace("./index-prev.html");
+    if (want && want === 8) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -42,6 +43,7 @@
 
 <header class="masthead">
   <div class="masthead-inner">
+    <button class="btn menu-btn" type="button" id="menu-btn" aria-label="フォルダ一覧を出す・閉じる" aria-controls="drawer" aria-expanded="false">☰</button>
     <div class="brand"><h1>Eques</h1><span class="count" id="count">読み込み中…</span></div>
     <nav class="tabs" aria-label="画面">
       <a href="#library" data-view="library">書庫</a>
@@ -59,15 +61,17 @@
   <section id="view-library" data-viewpanel="library">
     <div class="lib" id="lib">
       <div class="side">
-        <input id="q" class="search" type="search" placeholder="対局者・大会・オープニング・メモで検索" aria-label="検索">
+        <input id="q" class="search" type="search" aria-label="検索">
+        <div class="drawer" id="drawer">
         <details class="box" id="folders-box" open>
-          <summary>フォルダ</summary>
+          <summary><span>フォルダ</span><button class="add-btn" id="folder-add" type="button" aria-label="新しいフォルダ" title="新しいフォルダ" hidden>＋</button></summary>
           <div class="box-body">
             <div class="ftree" id="ftree"></div>
             <div class="factions" id="factions"></div>
           </div>
         </details>
-        <details class="box" id="filter-box">
+        </div>
+        <details class="box" id="filter-box" hidden>
           <summary id="filter-sum">絞り込みと並び順</summary>
           <div class="box-body">
             <div class="row">
@@ -100,17 +104,6 @@
           </div>
         </details>
         <button class="linkish" id="clear" type="button" hidden>絞り込みを解除</button>
-        <div class="bulk" id="bulk" hidden>
-          <span id="bulk-label"></span>
-          <div class="row">
-            <input type="text" id="bulk-tag" placeholder="タグ名" list="taglist" style="flex:1 1 120px">
-            <button class="btn" id="bulk-go" type="button">タグを付ける</button>
-          </div>
-          <div class="row">
-            <select id="bulk-folder" style="flex:1 1 120px"></select>
-            <button class="btn" id="bulk-move" type="button">フォルダへ移す</button>
-          </div>
-        </div>
         <div class="crumbs" id="crumbs"></div>
         <div class="cardtools" id="cardtools"></div>
         <div class="grid" id="grid"></div>
@@ -175,10 +168,11 @@
 </main>
 <datalist id="taglist"></datalist>
 <datalist id="playerlist"></datalist>
+<div class="drawer-scrim" id="drawer-scrim" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v8.js"></script>
+<script src="./app-v9.js"></script>
 </body>
 </html>
