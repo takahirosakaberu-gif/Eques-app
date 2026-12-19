@@ -14,11 +14,11 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v8.css">
+<link rel="stylesheet" href="./style-v9.css">
 <!-- eques:prev -->
 <script>
-/* 一つ前の版（第8版）のページ。この端末で戻していなければ最新版へ。 */
-(function () { try { if ((+localStorage.getItem("eques-use-prev") || 0) !== 8) location.replace("./"); } catch (e) {} })();
+/* 一つ前の版（第9版）のページ。この端末で戻していなければ最新版へ。 */
+(function () { try { if ((+localStorage.getItem("eques-use-prev") || 0) !== 9) location.replace("./"); } catch (e) {} })();
 </script>
 <!-- /eques:prev -->
 </head>
@@ -26,6 +26,7 @@
 
 <header class="masthead">
   <div class="masthead-inner">
+    <button class="btn menu-btn" type="button" id="menu-btn" aria-label="フォルダ一覧を出す・閉じる" aria-controls="drawer" aria-expanded="false">☰</button>
     <div class="brand"><h1>Eques</h1><span class="count" id="count">読み込み中…</span></div>
     <nav class="tabs" aria-label="画面">
       <a href="#library" data-view="library">書庫</a>
@@ -43,15 +44,17 @@
   <section id="view-library" data-viewpanel="library">
     <div class="lib" id="lib">
       <div class="side">
-        <input id="q" class="search" type="search" placeholder="対局者・大会・オープニング・メモで検索" aria-label="検索">
+        <input id="q" class="search" type="search" aria-label="検索">
+        <div class="drawer" id="drawer">
         <details class="box" id="folders-box" open>
-          <summary>フォルダ</summary>
+          <summary><span>フォルダ</span><button class="add-btn" id="folder-add" type="button" aria-label="新しいフォルダ" title="新しいフォルダ" hidden>＋</button></summary>
           <div class="box-body">
             <div class="ftree" id="ftree"></div>
             <div class="factions" id="factions"></div>
           </div>
         </details>
-        <details class="box" id="filter-box">
+        </div>
+        <details class="box" id="filter-box" hidden>
           <summary id="filter-sum">絞り込みと並び順</summary>
           <div class="box-body">
             <div class="row">
@@ -84,17 +87,6 @@
           </div>
         </details>
         <button class="linkish" id="clear" type="button" hidden>絞り込みを解除</button>
-        <div class="bulk" id="bulk" hidden>
-          <span id="bulk-label"></span>
-          <div class="row">
-            <input type="text" id="bulk-tag" placeholder="タグ名" list="taglist" style="flex:1 1 120px">
-            <button class="btn" id="bulk-go" type="button">タグを付ける</button>
-          </div>
-          <div class="row">
-            <select id="bulk-folder" style="flex:1 1 120px"></select>
-            <button class="btn" id="bulk-move" type="button">フォルダへ移す</button>
-          </div>
-        </div>
         <div class="crumbs" id="crumbs"></div>
         <div class="cardtools" id="cardtools"></div>
         <div class="grid" id="grid"></div>
@@ -159,14 +151,15 @@
 </main>
 <datalist id="taglist"></datalist>
 <datalist id="playerlist"></datalist>
+<div class="drawer-scrim" id="drawer-scrim" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v8.js"></script>
+<script src="./app-v9.js"></script>
 <div id="eques-prev-bar" role="status" style="position:fixed;z-index:60;left:max(12px,env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);padding:6px 6px 6px 14px;border-radius:999px;background:#1b2420;color:#f8faf7;font:14px/1.4 -apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)">
-  <span>一つ前の版（第8版）で表示しています</span>
-  <button type="button" style="font:inherit;border:0;border-radius:999px;padding:7px 14px;background:#f8faf7;color:#1b2420;cursor:pointer" onclick="try{localStorage.removeItem('eques-use-prev')}catch(e){};location.replace('./')">最新の第9版に戻す</button>
+  <span>一つ前の版（第9版）で表示しています</span>
+  <button type="button" style="font:inherit;border:0;border-radius:999px;padding:7px 14px;background:#f8faf7;color:#1b2420;cursor:pointer" onclick="try{localStorage.removeItem('eques-use-prev')}catch(e){};location.replace('./')">最新の第10版に戻す</button>
 </div>
 </body>
 </html>

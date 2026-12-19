@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v9.css">
+<link rel="stylesheet" href="./style-v10.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 9, "previous": 8, "history": [
+<script type="application/json" id="eques-versions">{"current": 10, "previous": 9, "history": [
+  {"v": 10, "date": "2026-12-19", "note": "フォルダの中の並び順を選べるようにした（対局日が新しい順を基本に、古い順・追加順・対局者名・手数など）。上端のぼかしが戻ったのを直した（フォルダ一覧の引き出しを上の帯の下から出すようにした）。フォルダの枠を大きくした。chess.com などの注記（!・?・??・!?・?! などの記号とコメント）を指し手の横と盤の上に表示するようにした"},
   {"v": 9, "date": "2026-12-19", "note": "フォルダ一覧を引き出し式に（iPad は左端からスワイプ、PC は左上の ☰ で出し入れ）。フォルダの追加を箱の右上の ＋ だけにし、作る場所を選べるようにした。絞り込みと並び順を隠し、「表示中の局をまとめて」を消し、検索窓の案内文を消した"},
   {"v": 8, "date": "2026-12-18", "note": "棋譜を途中から再開できるようにした（棋譜ごとに最後に表示していた手と、最後に開いていた棋譜をこの端末に覚え、開き直すとそこから表示する）"},
   {"v": 7, "date": "2026-12-18", "note": "画面上端のぼかしを直した（法人税法のアプリと同じく、ページ全体をスクロールさせ、上の帯を画面の上端と左右の端に貼り付けた）"},
@@ -32,7 +33,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 8) location.replace("./index-prev.html");
+    if (want && want === 9) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -74,20 +75,6 @@
         <details class="box" id="filter-box" hidden>
           <summary id="filter-sum">絞り込みと並び順</summary>
           <div class="box-body">
-            <div class="row">
-              <label class="label" for="sort">並び順</label>
-              <select id="sort">
-                <option value="created-desc">追加が新しい順</option>
-                <option value="created-asc">追加が古い順</option>
-                <option value="date-desc">対局日が新しい順</option>
-                <option value="date-asc">対局日が古い順</option>
-                <option value="white-asc">白の対局者名順</option>
-                <option value="black-asc">黒の対局者名順</option>
-                <option value="plies-desc">手数が多い順</option>
-                <option value="plies-asc">手数が少ない順</option>
-                <option value="title-asc">題名順</option>
-              </select>
-            </div>
             <label class="field"><span>対局者</span><input type="text" id="player" placeholder="名前の一部で絞り込む" list="playerlist"></label>
             <div class="row">
               <select id="color" aria-label="手番" disabled>
@@ -105,6 +92,20 @@
         </details>
         <button class="linkish" id="clear" type="button" hidden>絞り込みを解除</button>
         <div class="crumbs" id="crumbs"></div>
+        <label class="sortsel" id="sortsel"><span>並び順</span>
+          <select id="sort">
+            <option value="date-desc">対局日が新しい順</option>
+            <option value="date-asc">対局日が古い順</option>
+            <option value="created-desc">追加が新しい順</option>
+            <option value="created-asc">追加が古い順</option>
+            <option value="white-asc">白の対局者名順</option>
+            <option value="black-asc">黒の対局者名順</option>
+            <option value="event-asc">大会名順</option>
+            <option value="plies-desc">手数が多い順</option>
+            <option value="plies-asc">手数が少ない順</option>
+            <option value="title-asc">題名順</option>
+          </select>
+        </label>
         <div class="cardtools" id="cardtools"></div>
         <div class="grid" id="grid"></div>
         <div class="list" id="list"></div>
@@ -173,6 +174,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v9.js"></script>
+<script src="./app-v10.js"></script>
 </body>
 </html>

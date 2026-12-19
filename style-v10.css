@@ -75,7 +75,7 @@ main { max-width: 1320px; margin: 0 auto; padding-block: 18px calc(40px + env(sa
 
 /* Library */
 .lib { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 900px) { .lib { grid-template-columns: minmax(260px, 310px) minmax(0, 1fr); align-items: start; } }
+@media (min-width: 900px) { .lib { grid-template-columns: minmax(290px, 350px) minmax(0, 1fr); align-items: start; } }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (min-width: 900px) { .side { position: sticky; top: calc(var(--mast-h, 70px) + 18px); max-height: calc(100vh - var(--mast-h, 70px) - 36px); overflow-y: auto; } }
 .search { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -99,7 +99,6 @@ select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; ba
 .mini-tag { font-size: 0.7rem; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; color: var(--muted); }
 .res { font-family: var(--f-mono); font-size: 0.74rem; border-radius: 4px; padding: 0 5px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
 .more { padding: 10px; text-align: center; }
-.bulk { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; font-size: 0.85rem; }
 
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--accent); }
@@ -129,7 +128,8 @@ input[type="text"], input[type="search"], input[type="date"] { border: 1px solid
 .tagedit input { flex: 1 1 120px; min-width: 0; width: 120px; }
 .back { display: none; }
 @media (max-width: 899px) {
-  .lib.has-sel .side { display: none; }
+  .lib.has-sel .side { display: contents; }                 /* keeps the drawer reachable while a game is open */
+  .lib.has-sel .side > :not(.drawer) { display: none; }
   .lib:not(.has-sel) .detail { display: none; }
   .back { display: inline-block; margin-bottom: 10px; }
 }
@@ -217,12 +217,12 @@ details.box > summary::-webkit-details-marker { display: none; }
 details.box > summary::after { content: "▾"; }
 details.box:not([open]) > summary::after { content: "▸"; }
 .box-body { padding: 0 12px 12px; display: grid; gap: 8px; min-width: 0; }
-.ftree { display: grid; gap: 2px; max-height: 340px; overflow: auto; padding: 2px; }
+.ftree { display: grid; gap: 2px; padding: 2px; }
 .fitem { display: flex; align-items: center; min-width: 0; position: relative; }
 .fitem .guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
 .caret { flex: none; width: 22px; height: 28px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 0.7rem; }
 .caret.none { visibility: hidden; }
-.frow { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 5px 8px; border-radius: 6px; cursor: pointer; flex: 1 1 auto; font-size: 0.92rem; min-width: 0; }
+.frow { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; cursor: pointer; flex: 1 1 auto; font-size: 1rem; min-width: 0; }
 .frow:hover { background: var(--bg); }
 .frow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .frow .n { margin-left: auto; color: var(--muted); font-size: 0.74rem; font-variant-numeric: tabular-nums; background: var(--bg); border-radius: 999px; padding: 0 7px; }
@@ -311,7 +311,7 @@ body.touch .item { padding: 12px 14px; }
 body.touch .item .t { font-size: 1.08rem; }
 body.touch .item .m { font-size: 0.85rem; }
 body.touch .chip { padding: 5px 12px; font-size: 0.9rem; }
-body.touch .frow { padding: 9px 10px; font-size: 1rem; }
+body.touch .frow { padding: 11px 12px; font-size: 1.05rem; }
 body.touch .caret { width: 32px; height: 40px; font-size: 0.85rem; }
 body.touch .linkish { padding: 6px 0; }
 body.touch select, body.touch input[type="text"], body.touch input[type="search"] { min-height: 44px; }
@@ -326,7 +326,7 @@ body.touch details.box > summary { padding: 12px 14px; font-size: 0.9rem; }
 .mini .mg.b { fill: var(--pc-black); }
 .grid, .cardtools { display: none; }
 @media (max-width: 899px) {
-  body[data-view="cards"] #folders-box, body[data-view="cards"] #list, body[data-view="cards"] #crumbs .subfolders { display: none; }
+  body[data-view="cards"] #list, body[data-view="cards"] #crumbs .subfolders { display: none; }
   body[data-view="cards"] .grid { display: grid; gap: 22px; }
   body[data-view="cards"] .cardtools { display: flex; }
   body[data-view="cards"] .crumbs .path { font-size: 1.35rem; }
@@ -441,3 +441,45 @@ table.mig th, table.mig td { border-bottom: 1px solid var(--line); padding: 6px 
 .ver-history .ver-h { font-weight: 600; }
 .ver-history .ver-d { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; align-self: center; }
 .ver-history .ver-n { grid-column: 1 / -1; margin: 2px 0 0; font-size: 0.88rem; }
+
+/* ---- folder list: drawer (narrow) / column that can be hidden (wide) ---- */
+.menu-btn { flex: none; min-width: 44px; padding-inline: 10px; font-size: 1.1rem; line-height: 1; }
+#folders-box > summary { justify-content: flex-start; gap: 8px; }
+#folders-box > summary .add-btn { margin-left: auto; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 1.1rem; line-height: 1; cursor: pointer; display: inline-grid; place-items: center; padding: 0; }
+body.touch #folders-box > summary .add-btn { width: 40px; height: 40px; }
+.drawer-scrim { position: fixed; inset: var(--mast-h, 70px) 0 0 0; z-index: 24; background: rgba(10, 16, 13, 0.4); }
+@media (max-width: 899px) {
+  /* The drawer comes out below the masthead and never touches the top edge of the screen: a fixed element at the
+     top edge makes iPadOS 26 blur the status bar area again instead of painting it in the masthead's colour. */
+  .drawer { position: fixed; z-index: 25; top: var(--mast-h, 70px); bottom: 0; left: 0; width: min(420px, 90vw); overflow-y: auto; overscroll-behavior: contain;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    background: var(--bg); box-shadow: 4px 0 24px rgba(0, 0, 0, 0.25);
+    transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s linear 0.22s; }
+  body.drawer-open .drawer { transform: none; visibility: visible; transition: transform 0.22s ease; }
+}
+@media (min-width: 900px) {
+  .lib.side-hidden { grid-template-columns: minmax(0, 1fr); }
+  .lib.side-hidden .side { display: none; }
+}
+
+/* ---- sort order (next to the count above the games) ---- */
+.crumbs .meta { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.sortsel { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+.sortsel select { font-size: 0.85rem; padding: 4px 8px; }
+body.touch .sortsel select { font-size: 1rem; padding: 7px 10px; }
+
+/* ---- annotations: !, ?, ?? … next to the moves and on the board ---- */
+.nag { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; padding: 0 0.2em; margin-left: 0.3em; border-radius: 999px; font-family: var(--f-body); font-weight: 700; font-size: 0.78em; line-height: 1; color: #fff; vertical-align: 0.08em; }
+.nag-3 { background: #1aa89a; } .nag-1 { background: #4f86b8; } .nag-5 { background: #6aa6c8; }
+.nag-6 { background: #d9a21b; } .nag-2 { background: #e8792f; } .nag-4 { background: #d63a2a; } .nag-9 { background: #b44a8a; } .nag-7 { background: #6b7a72; }
+.moves button .has-note { display: inline-block; width: 0.38em; height: 0.38em; border-radius: 50%; background: currentColor; opacity: 0.55; margin-left: 0.3em; vertical-align: 0.2em; }
+.board .badge { position: absolute; z-index: 3; display: grid; place-items: center; width: 4.8%; height: 4.8%; min-width: 16px; min-height: 16px; border-radius: 50%; color: #fff; font-family: var(--f-body); font-weight: 700; font-size: max(9px, 2.5cqw); line-height: 1; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); transform: translate(-92%, 8%); pointer-events: none; letter-spacing: -0.04em; }
+.movenote { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px 10px; font-size: 0.9rem; display: grid; gap: 4px; max-width: max(300px, var(--bw)); width: 100%; }
+.movenote .head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.movenote .head .san { font-family: var(--f-mono); }
+.movenote .head .nag { margin-left: 0; font-size: 0.85em; }
+.movenote .txt { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 899px) {
+  .drawer { display: flex; flex-direction: column; }
+  .drawer > #folders-box[open] { flex: 1 0 auto; }       /* the folder box fills the drawer */
+}

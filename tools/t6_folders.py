@@ -76,7 +76,7 @@ with sync_playwright() as p:
     pg.click(".sheet header .btn"); pg.wait_for_timeout(200)
 
     # choosing a folder while a game is open shows that folder's list
-    pg.click("#drawer-scrim"); pg.wait_for_timeout(300)
+    pg.click("#drawer-scrim", position={"x": pg.viewport_size["width"] - 30, "y": 300}); pg.wait_for_timeout(300)
     check("tapping outside closes it", not drawer_open(pg))
     pg.click("#menu-btn"); pg.wait_for_timeout(300)
     pg.locator("#ftree .frow", has_text="すべての棋譜").click(); pg.wait_for_timeout(500)   # back to the top of the library
