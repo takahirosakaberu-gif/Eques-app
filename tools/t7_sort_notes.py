@@ -113,7 +113,7 @@ with sync_playwright() as p:
         go_to(pg, 0)
         syms = pg.locator(".moves .nag").all_inner_texts()
         check(f"{tag}: symbols in the move list", syms == ["?!", "??", "!", "?", "!?", "?!"], syms)
-        check(f"{tag}: no note at the start", pg.locator(".movenote").is_hidden())
+        check(f"{tag}: no note at the start", pg.locator(".movenote .head, .movenote .txt").count() == 0)
         go_to(pg, 12)   # 6... Be6 ??
         check(f"{tag}: badge on the board", pg.locator(".board .badge").inner_text() == "??", pg.locator(".board .badge").all_inner_texts())
         note = pg.locator(".movenote").inner_text()
@@ -124,7 +124,7 @@ with sync_playwright() as p:
         check(f"{tag}: clock and effect commands are not shown", "%" not in pg.locator(".moves").inner_text() + note)
         pg.screenshot(path=str(SHOTS / f"17-notes-{'landscape' if wide else 'portrait'}.png"))
         go_to(pg, 16)   # 8... fxe6, nothing
-        check(f"{tag}: a plain move has no badge or note", pg.locator(".board .badge").count() == 0 and pg.locator(".movenote").is_hidden())
+        check(f"{tag}: a plain move has no badge or note", pg.locator(".board .badge").count() == 0 and pg.locator(".movenote .head, .movenote .txt").count() == 0)
         pg.locator("button.wood[aria-label='最後へ']").click(); pg.wait_for_timeout(300)
         check(f"{tag}: variations are left out", ply(pg).startswith("18 /"), ply(pg))
 

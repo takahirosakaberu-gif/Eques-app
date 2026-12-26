@@ -62,6 +62,7 @@ python3 tools/t4_versions.py  # 一つ前の版に戻す・最新版に戻る・
 python3 tools/t5_resume.py    # 開き直すと、最後に開いていた棋譜を最後の手から再開
 python3 tools/t6_folders.py   # フォルダの引き出し（iPad は左端スワイプ）・☰ で出し入れ・＋ で作る場所を選ぶ
 python3 tools/t7_sort_notes.py # 並び順（対局日）・chess.com などの注記（!・?・コメント）・上端に貼り付く物がないこと
+python3 tools/t8_comments_compose.py # 1手ごとの自分のコメント・手入力で作った局面へ戻る・手番を選ぶ
 ```
 
 `tools/sample-migration.json` は試験用の見本データで、持ち主の棋譜ではありません。

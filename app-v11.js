@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 9;
+const APP_VERSION = 11;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -479,6 +479,83 @@ function movetextOnly(pgn) {
   return { headerLines, movetext: m };
 }
 
+// Annotations of the main line, one entry per position: notes[0] is before the first move, notes[i] after move i.
+// Each has nag (the move-quality NAG: 1 !, 2 ?, 3 !!, 4 ??, 5 !?, 6 ?!, 7 forced, 9 missed) and text (comments).
+// chess.com puts its verdict in [%c_effect ...;type;Blunder;...] as well as in the NAG; the NAG wins when both are there.
+const NAG_SYM = { 1: "!", 2: "?", 3: "!!", 4: "??", 5: "!?", 6: "?!", 7: "□", 9: "✕" };
+const NAG_JA = { 1: "好手", 2: "悪手", 3: "妙手", 4: "大悪手", 5: "面白い手", 6: "疑問手", 7: "唯一の手", 9: "見逃し" };
+const SUFFIX_NAG = { "!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6 };
+const EFFECT_NAG = { Brilliant: 3, GreatFind: 1, Great: 1, Inaccuracy: 6, Mistake: 2, Blunder: 4, Miss: 9, MissedWin: 9 };
+function pgnNotes(pgn) {
+  const body = normalizeNewlines(pgn).split("\n").filter(l => !/^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/.test(l)).join("\n");
+  const notes = [{ nag: 0, fx: 0, text: [] }];
+  let depth = 0, i = 0;
+  const cur = () => notes[notes.length - 1];
+  const addText = raw => {
+    const fx = raw.match(/\[%c_effect\s[^\]]*?type;([A-Za-z]+)/);
+    if (fx && EFFECT_NAG[fx[1]]) cur().fx = EFFECT_NAG[fx[1]];
+    const t = raw.replace(/\[%[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+    if (t) cur().text.push(t);
+  };
+  const addNag = n => { if (NAG_SYM[n] && !cur().nag) cur().nag = n; };
+  while (i < body.length) {
+    const ch = body[i];
+    if (ch === "{") { let j = body.indexOf("}", i + 1); if (j < 0) j = body.length; if (!depth) addText(body.slice(i + 1, j)); i = j + 1; continue; }
+    if (ch === ";") { let j = body.indexOf("\n", i + 1); if (j < 0) j = body.length; if (!depth) addText(body.slice(i + 1, j)); i = j + 1; continue; }
+    if (ch === "(") { depth++; i++; continue; }
+    if (ch === ")") { depth = Math.max(0, depth - 1); i++; continue; }
+    if (/\s/.test(ch)) { i++; continue; }
+    let j = i; while (j < body.length && !/[\s{}();]/.test(body[j])) j++;
+    const tok = body.slice(i, j); i = j;
+    if (depth || !tok) continue;
+    if (/^\$\d+$/.test(tok)) { addNag(+tok.slice(1)); continue; }
+    if (/^[!?]+$/.test(tok)) { addNag(SUFFIX_NAG[tok] || 0); continue; }
+    if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) continue;
+    const mv = tok.replace(/^\d+\.*/, "");
+    if (!mv) continue;
+    notes.push({ nag: 0, fx: 0, text: [] });
+    const sfx = mv.match(/[!?]+$/); if (sfx) addNag(SUFFIX_NAG[sfx[0]] || 0);
+  }
+  return notes.map(n => ({ nag: n.nag || n.fx, text: n.text.join("\n") }));
+}
+
+// The PGN with the user's own comments put in as {…} right after each main-line move (and before the first move
+// for the starting position), so that other chess programs can read them. The stored PGN is not changed.
+function pgnWithComments(pgn, mc) {
+  const keys = Object.keys(mc || {}).filter(k => String(mc[k] || "").trim());
+  if (!keys.length) return pgn;
+  const text = normalizeNewlines(pgn), lines = text.split("\n");
+  let bodyStart = 0, off = 0;
+  for (const l of lines) { if (/^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/.test(l) || (!l.trim() && !bodyStart)) { off += l.length + 1; continue; } bodyStart = off; break; }
+  if (!bodyStart) bodyStart = Math.min(off, text.length);
+  const ins = [];   // [position, text]
+  const cm = k => " {" + String(mc[k]).replace(/[{}]/g, m => m === "{" ? "(" : ")").replace(/\s+/g, " ").trim() + "}";
+  let depth = 0, i = bodyStart, ply = 0, firstMove = -1, lastEnd = -1;
+  const flush = () => { if (lastEnd >= 0 && mc[ply]) ins.push([lastEnd, cm(ply)]); lastEnd = -1; };
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "{") { flush(); const j = text.indexOf("}", i + 1); i = j < 0 ? text.length : j + 1; continue; }
+    if (ch === ";") { flush(); const j = text.indexOf("\n", i + 1); i = j < 0 ? text.length : j + 1; continue; }
+    if (ch === "(") { flush(); depth++; i++; continue; }
+    if (ch === ")") { depth = Math.max(0, depth - 1); i++; continue; }
+    if (/\s/.test(ch)) { i++; continue; }
+    let j = i; while (j < text.length && !/[\s{}();]/.test(text[j])) j++;
+    const tok = text.slice(i, j), start = i; i = j;
+    if (depth) continue;
+    if (/^\$\d+$/.test(tok) || /^[!?]+$/.test(tok)) { if (lastEnd >= 0) lastEnd = j; continue; }
+    if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) { flush(); continue; }
+    if (!tok.replace(/^\d+\.*/, "")) continue;
+    flush();
+    if (firstMove < 0) firstMove = start;
+    ply++; lastEnd = j;
+  }
+  flush();
+  if (mc[0]) ins.push([firstMove >= 0 ? firstMove : bodyStart, cm(0).trim() + " "]);
+  let out = text;
+  for (const [pos, t] of ins.sort((a, b) => b[0] - a[0])) out = out.slice(0, pos) + t + out.slice(pos);
+  return out;
+}
+function movetextBody(pgn) { return String(pgn).replace(/^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/gm, ""); }
 function parseGame(pgn) {
   const { headerLines, movetext } = movetextOnly(pgn);
   const headers = {};
@@ -504,7 +581,9 @@ function parseGame(pgn) {
     if (!mv) return { ok: false, error: "解釈できない手: " + t + "（" + (verbose.length + 1) + "手目付近）" };
     verbose.push(mv);
   }
-  return { ok: true, headers, startFen, verbose, result, finalFen: g.fen() };
+  let notes = null;
+  if (/[{;$!?]/.test(movetextBody(pgn))) { try { notes = pgnNotes(pgn); if (notes.length !== verbose.length + 1) notes = null; } catch (e) { notes = null; } }
+  return { ok: true, headers, startFen, verbose, result, finalFen: g.fen(), notes };
 }
 
 function fnv1a(str) {
@@ -536,6 +615,7 @@ function indexFromParsed(p, extra) {
     white, black,
     result: p.result || "*",
     date: cleanHeader(h.Date).replace(/\?\?/g, "").replace(/\.+$/, ""),
+    time: /^\d{1,2}:\d{2}/.test(String(h.StartTime || h.Time || h.UTCTime || "")) ? String(h.StartTime || h.Time || h.UTCTime).trim().padStart(8, "0") : "",
     event: cleanHeader(h.Event),
     eco: cleanHeader(h.ECO),
     opening: cleanHeader(h.Opening),
@@ -742,6 +822,12 @@ class Board {
       this.pcLayer.append(span);
       if (anim) for (const a of anim) if (a && a.to === sq) moving.push([span, a]);
     }
+    if (marks.badge) {
+      const { r, c } = this.rc(marks.badge.sq);
+      const b = h("span", { class: "badge nag-" + marks.badge.nag, text: NAG_SYM[marks.badge.nag] });
+      b.style.left = ((c + 1) * 12.5) + "%"; b.style.top = (r * 12.5) + "%";
+      this.pcLayer.append(b);
+    }
     if (moving.length && !reduceMotion()) {
       for (const [span, a] of moving) {
         const f = this.rc(a.from), t = this.rc(a.to);
@@ -830,12 +916,13 @@ class Replay {
       acc += dy;
       while (Math.abs(acc) >= 60) { const dir = acc > 0 ? 1 : -1; acc -= dir * 60; this.stop(); this.go(this.ply + dir); }
     }, { passive: false });
-    host.append(this.wrap, this.controls, this.movesEl);
-    this.fens = [START_FEN]; this.moves = []; this.ply = 0; this.timer = null;
+    this.noteEl = h("div", { class: "movenote", "aria-live": "polite", hidden: true });
+    host.append(this.wrap, this.controls, this.noteEl, this.movesEl);
+    this.fens = [START_FEN]; this.moves = []; this.notes = null; this.mine = {}; this.editing = null; this.ply = 0; this.timer = null;
   }
   load(parsed, startAt = 0) {
     this.stop();
-    this.start = parsed.startFen; this.moves = parsed.verbose;
+    this.commitEdit(); this.start = parsed.startFen; this.moves = parsed.verbose; this.notes = parsed.notes || null; this.mine = Object.assign({}, this.opts.mine ? this.opts.mine() : {});
     const g = new Chess(this.start);
     this.fens = [this.start];
     for (const m of this.moves) { g.move(m.san); this.fens.push(g.fen()); }
@@ -851,7 +938,11 @@ class Replay {
     if (black) { el.append(h("span", { class: "no", text: no + "." }), h("span", { text: "…" })); }
     for (const m of this.moves) {
       if (!black) el.append(h("span", { class: "no", text: no + "." }));
-      el.append(h("button", { type: "button", dataset: { ply: String(ply) }, text: m.san }));
+      const nt = this.notes && this.notes[ply];
+      el.append(h("button", { type: "button", dataset: { ply: String(ply) }, title: nt && nt.text ? nt.text : null }, m.san,
+        nt && nt.nag ? h("span", { class: "nag nag-" + nt.nag, title: NAG_JA[nt.nag], text: NAG_SYM[nt.nag] }) : null,
+        nt && nt.text ? h("span", { class: "has-note", "aria-label": "注記のコメントあり" }) : null,
+        this.mine[ply] ? h("span", { class: "my-note", "aria-label": "自分のコメントあり", title: this.mine[ply] }, "✎") : null));
       if (black) no++;
       black = !black; ply++;
     }
@@ -859,12 +950,16 @@ class Replay {
   go(n, animate = true) {
     n = Math.max(0, Math.min(this.fens.length - 1, n));
     if (n === this.ply) return;
+    this.commitEdit();
     let anim = null;
     if (animate && n === this.ply + 1) { const m = this.moves[this.ply]; anim = [{ from: m.from, to: m.to }, rookShift(m)]; }
     else if (animate && n === this.ply - 1) { const m = this.moves[n]; const rs = rookShift(m); anim = [{ from: m.to, to: m.from }, rs && { from: rs.to, to: rs.from }]; }
     this.ply = n;
     const last = n > 0 ? [this.moves[n - 1].from, this.moves[n - 1].to] : null;
-    this.board.draw(fenToMap(this.fens[n]), { last }, anim);
+    const nt = this.notes && this.notes[n];
+    const badge = nt && nt.nag && n > 0 ? { sq: this.moves[n - 1].to, nag: nt.nag } : null;
+    this.board.draw(fenToMap(this.fens[n]), { last, badge }, anim);
+    this.renderNote(n);
     const total = this.fens.length - 1;
     this.plyLabel.textContent = total ? `${n} / ${total}` : "";
     for (const btn of this.movesEl.querySelectorAll("[data-ply]")) {
@@ -875,6 +970,58 @@ class Replay {
     if (n === 0) this.movesEl.scrollTop = 0;
     if (this.opts.onMove) this.opts.onMove(n);
   }
+  moveLabel(n) {
+    if (n <= 0) return "開始局面";
+    const m = this.moves[n - 1], fen = this.fens[n - 1].split(" ");
+    return `${fen[5] || ""}${fen[1] === "b" ? "…" : "."} ${m.san}`;
+  }
+  canComment() { return !!(this.opts.onComment && this.opts.canEdit && this.opts.canEdit() && this.fens.length > 0 && this.gameId); }
+  // own comment of the position shown: written in the box under the board and saved when the box loses focus,
+  // when another move is shown, or with 完了
+  commitEdit() {
+    const ed = this.editing; if (!ed) return;
+    this.editing = null;
+    const text = ed.ta.value.replace(/\s+$/, "");
+    if (text === (this.mine[ed.ply] || "")) return;
+    if (text) this.mine[ed.ply] = text; else delete this.mine[ed.ply];
+    this.opts.onComment(ed.gid, Object.assign({}, this.mine), ed.ply, text);
+    this.renderMoves(); this.markCurrent();
+  }
+  startEdit() {
+    const n = this.ply;
+    this.renderNote(n, true);
+  }
+  renderNote(n, edit = false) {
+    const el = this.noteEl, nt = this.notes && this.notes[n];
+    el.textContent = "";
+    const hasNote = nt && (nt.nag || nt.text), mine = this.mine[n] || "", can = this.canComment();
+    if (!hasNote && !mine && !can) { el.hidden = true; return; }
+    el.hidden = false;
+    if (n > 0 && hasNote) {
+      const m = this.moves[n - 1], fen = this.fens[n - 1].split(" ");
+      const head = h("div", { class: "head" }, h("span", { class: "san", text: `${fen[5] || ""}${fen[1] === "b" ? "…" : "."} ${m.san}` }));
+      if (nt.nag) head.append(h("span", { class: "nag nag-" + nt.nag, text: NAG_SYM[nt.nag] }), h("span", { text: NAG_JA[nt.nag] }));
+      el.append(head);
+    }
+    if (hasNote && nt.text) el.append(h("div", { class: "txt", text: nt.text }));
+    if (edit && can) {
+      const ta = h("textarea", { class: "my-edit", rows: 3, "aria-label": `${this.moveLabel(n)} のコメント`, placeholder: "この手について思ったこと（自動で保存されます）" });
+      ta.value = mine;
+      const done = h("button", { class: "btn primary", type: "button" }, "完了");
+      this.editing = { ply: n, ta, gid: this.gameId };
+      ta.addEventListener("blur", () => setTimeout(() => { if (this.editing && this.editing.ta === ta && document.activeElement !== done) { this.commitEdit(); this.renderNote(this.ply); } }, 0));
+      done.addEventListener("click", () => { this.commitEdit(); this.renderNote(this.ply); });
+      el.append(h("div", { class: "mine editing" }, h("div", { class: "mhead", text: `自分のコメント（${this.moveLabel(n)}）` }), ta, h("div", { class: "row" }, done)));
+      ta.focus();
+      return;
+    }
+    if (mine) el.append(h("div", { class: "mine" }, h("div", { class: "mhead", text: hasNote && n > 0 ? "自分のコメント" : `自分のコメント（${this.moveLabel(n)}）` }), h("div", { class: "txt", text: mine })));
+    if (can) el.append(h("div", { class: "row mine-tools" }, h("button", { class: "linkish", type: "button", onclick: () => this.startEdit() }, mine ? "✎ コメントを直す" : (n > 0 ? `✎ ${this.moveLabel(n)} にコメントを書く` : "✎ 開始局面にコメントを書く"))));
+  }
+  markCurrent() {
+    for (const btn of this.movesEl.querySelectorAll("[data-ply]")) btn.setAttribute("aria-current", +btn.dataset.ply === this.ply ? "true" : "false");
+  }
+  setMine(m) { this.mine = Object.assign({}, m || {}); this.renderMoves(); this.markCurrent(); if (!this.editing) this.renderNote(this.ply); }
   flip() { this.board.setFlip(!this.board.flip); }
   togglePlay() { if (this.timer) this.stop(); else this.play(); }
   play() {
@@ -890,7 +1037,7 @@ class Replay {
 const use = () => Promise.resolve(null);
 const S = {
   db: null, canWrite: true, loaded: false, games: new Map(),
-  q: "", sort: "created-desc", tagSel: new Set(), limit: 150,
+  q: "", sort: "date-desc", tagSel: new Set(), limit: 150,
   folders: new Map(), selecting: false, picked: new Set(), visibleGames: [], folder: "all", player: "", color: "any", result: "any", fmode: null, fdraft: "",
   selId: null, detailId: null, parsedCache: new Map(),
 };
@@ -976,14 +1123,16 @@ function filtered() {
   const by = {
     "created-desc": (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
     "created-asc": (a, b) => (a.createdAt || 0) - (b.createdAt || 0),
-    "date-desc": (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.createdAt || 0) - (a.createdAt || 0),
-    "date-asc": (a, b) => String(a.date || "~").localeCompare(String(b.date || "~")) || (a.createdAt || 0) - (b.createdAt || 0),
+    // games with no date go last either way; games of the same day follow the time of day when the PGN has one
+    "date-desc": (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.time || "").localeCompare(String(a.time || "")) || (b.createdAt || 0) - (a.createdAt || 0),
+    "date-asc": (a, b) => String(a.date || "~").localeCompare(String(b.date || "~")) || String(a.time || "~").localeCompare(String(b.time || "~")) || (a.createdAt || 0) - (b.createdAt || 0),
+    "event-asc": (a, b) => nameCmp(a.event, b.event) || String(b.date || "").localeCompare(String(a.date || "")),
     "title-asc": (a, b) => String(a.title || "").localeCompare(String(b.title || ""), "ja"),
     "white-asc": (a, b) => nameCmp(a.white, b.white) || nameCmp(a.black, b.black),
     "black-asc": (a, b) => nameCmp(a.black, b.black) || nameCmp(a.white, b.white),
     "plies-desc": (a, b) => (b.plies || 0) - (a.plies || 0),
     "plies-asc": (a, b) => (a.plies || 0) - (b.plies || 0),
-  }[S.sort] || ((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }[S.sort] || ((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.createdAt || 0) - (a.createdAt || 0));
   return arr.sort(by);
 }
 
@@ -1245,6 +1394,7 @@ function renderFolders() {
   walk("", 0);
   renderFolderActions();
 }
+const SORTSEL = $("#sortsel");
 function renderCrumbs(count) {
   const box = $("#crumbs"); box.textContent = "";
   const path = h("div", { class: "path" });
@@ -1266,7 +1416,11 @@ function renderCrumbs(count) {
     });
   }
   const homeCards = cardMode() && S.folder === "all" && !S.cardAll && !activeFilterCount();
-  box.append(path, h("div", { class: "meta", text: homeCards ? `フォルダ ${folderChildren("").length}・棋譜 ${S.games.size.toLocaleString()} 局` : `${count.toLocaleString()} 局を表示` + (activeFilterCount() ? "（絞り込み中）" : "") }));
+  const meta = h("div", { class: "meta" }, h("span", { text: homeCards ? `フォルダ ${folderChildren("").length}・棋譜 ${S.games.size.toLocaleString()} 局` : `${count.toLocaleString()} 局を表示` + (activeFilterCount() ? "（絞り込み中）" : "") }));
+  // the sort control lives in this row; it is kept in SORTSEL because the row is rebuilt each time
+  SORTSEL.hidden = homeCards || count <= 1;
+  if (!SORTSEL.hidden) meta.append(SORTSEL);
+  box.append(path, meta);
   if (!isVirtual(S.folder)) {
     const kids = folderChildren(S.folder);
     if (kids.length) {
@@ -1514,7 +1668,12 @@ function buildDetailShell(host) {
   host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
-  replay = new Replay(bcol, { onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); } });
+  replay = new Replay(bcol, {
+    onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); },
+    mine: () => (S.games.get(replay.gameId) || {}).mc || {},
+    canEdit: () => !!(S.db && S.canWrite),
+    onComment: (gid, all, ply, text) => saveComments(gid, all),
+  });
   D.head = h("div", { class: "match-head" });
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
@@ -1532,6 +1691,7 @@ function buildDetailShell(host) {
     h("div", { class: "card" }, D.title, D.facts, D.folderBox = h("div", { class: "row" })),
     h("div", { class: "card" }, h("div", { class: "label", text: "タグ" }), D.tagbox),
     h("div", { class: "card" }, h("div", { class: "label", text: "メモ" }), D.note, h("div", { class: "row" }, D.noteSave)),
+    D.mcBox = h("div", { class: "card mclist", hidden: true }),
     h("div", { class: "row" },
       h("button", { class: "btn", type: "button", onclick: copyPgn }, "PGN をコピー"),
       h("button", { class: "btn", type: "button", onclick: setThumbHere }, "この局面をサムネイルに"),
@@ -1561,6 +1721,7 @@ function renderDetail() {
   }
   if (document.activeElement !== D.title) D.title.value = g.title || "";
   if (!D.noteDirty && document.activeElement !== D.note) D.note.value = g.note || "";
+  if (replay && replay.gameId === D.id && !replay.editing && stableStr(g.mc || {}) !== stableStr(replay.mine)) { replay.setMine(g.mc); renderCommentList(); }
   renderMatchHead(g, S.selId);
   D.facts.textContent = "";
   const fact = (k, v) => { if (v) D.facts.append(h("dt", { text: k }), h("dd", null, v)); };
@@ -1670,6 +1831,7 @@ async function loadGameBoard(id) {
     replay.board.setFlip(autoFlipFor(S.games.get(id)));
     replay.gameId = id;
     replay.load(parsed, RESUME.plies[id] || 0);
+    renderCommentList();
     D.status.textContent = COARSE ? (LOCAL.touchNav ? "盤の右半分を軽く叩くと進み、左半分で戻ります。左右のスワイプでも動かせます。" : "") : "← → キーやマウスホイールでも一手ずつ動かせます。F キーで盤を反転します。";
   } catch (e) {
     if (S.selId === id) D.status.textContent = "棋譜を読み込めませんでした。通信状況を確かめてください。";
@@ -1694,6 +1856,26 @@ async function setFolderCover() {
   if (!g || !g.folder || !S.folders.has(g.folder)) { toast("フォルダに入っている棋譜で使えます"); return; }
   try { await withRetry(() => S.db.doc("folders/" + g.folder).update({ cover: S.selId })); toast(`「${S.folders.get(g.folder).name}」の表紙にしました`); }
   catch (e) { toast(errText(e)); }
+}
+/* own comments of each move: games/<id>.mc = { "<ply>": "text" } (0 = the starting position) */
+async function saveComments(id, all) {
+  if (!S.db || !S.canWrite || !id) return;
+  const g = S.games.get(id); const before = g ? g.mc : undefined;
+  if (g) g.mc = all;
+  if (id === D.id) renderCommentList();
+  try { await withRetry(() => S.db.doc("games/" + id).update({ mc: all, updatedAt: Date.now() })); toast("コメントを保存しました"); }
+  catch (e) { if (g) g.mc = before; if (replay && replay.gameId === id) replay.setMine(before); if (id === D.id) renderCommentList(); toast(errText(e)); }
+}
+function renderCommentList() {
+  const box = D.mcBox; if (!box) return;
+  box.textContent = "";
+  const g = S.games.get(D.id) || {}, mc = g.mc || {};
+  const plies = Object.keys(mc).map(Number).filter(n => mc[n] && replay && n < replay.fens.length).sort((a, b) => a - b);
+  box.hidden = !plies.length;
+  if (!plies.length) return;
+  box.append(h("div", { class: "label", text: `1手ごとのコメント（${plies.length}）` }),
+    h("ol", { class: "mcl" }, plies.map(n => h("li", null, h("button", { type: "button", onclick: () => { replay.stop(); replay.go(n); replay.wrap.scrollIntoView({ block: "nearest", behavior: "smooth" }); } },
+      h("span", { class: "mv", text: replay.moveLabel(n) }), h("span", { class: "tx", text: mc[n] }))))));
 }
 async function saveField(field, value) {
   if (!S.db || !S.canWrite || !S.selId) return false;
@@ -1724,7 +1906,7 @@ async function armDelete() {
   } catch (e) { toast(errText(e)); }
 }
 async function copyPgn() {
-  const text = D.pgn || "";
+  const text = D.pgn ? pgnWithComments(D.pgn, (S.games.get(D.id) || {}).mc) : "";
   if (!text) return;
   try { await navigator.clipboard.writeText(text); toast("PGN をコピーしました"); }
   catch (e) {
@@ -1856,7 +2038,7 @@ async function doImport() {
   if (ok) {
     $("#pgn-text").value = "";
     const sum = $("#import-summary");
-    sum.append(" ", h("button", { class: "linkish", type: "button", onclick: () => { S.q = ""; $("#q").value = ""; S.tagSel = new Set(folder ? [] : tags.slice(0, 1)); S.folder = folder || "all"; S.player = ""; $("#player").value = ""; S.result = "any"; S.sort = "created-desc"; $("#sort").value = S.sort; S.selId = null; location.hash = "#library"; } }, "書庫で見る"));
+    sum.append(" ", h("button", { class: "linkish", type: "button", onclick: () => { S.q = ""; $("#q").value = ""; S.tagSel = new Set(folder ? [] : tags.slice(0, 1)); S.folder = folder || "all"; S.player = ""; $("#player").value = ""; S.result = "any"; S.selId = null; location.hash = "#library"; } }, "書庫で見る"));
   }
 }
 
@@ -1866,6 +2048,18 @@ function composeBoard() {
   if (!C.board) C.board = new Board($("#compose-board"), { onSquare: composeTap });
   return C.board;
 }
+$("#steps").addEventListener("click", e => {
+  const st = e.target.closest("[data-step]"); if (!st) return;
+  const s = st.dataset.step;
+  if (s === "start") {
+    if (C.step === "start") return;
+    if (C.startFen !== START_FEN) { editPosition(C.startFen); return; }
+    const n = C.game ? C.game.history().length : 0;
+    if (n && !confirm(`並べた ${n} 手は消えます。開始局面を選び直しますか？`)) return;
+    C.game = null; C.mode = null; C.sel = null; C.promo = null; setStep("start");
+  }
+  else if (C.game) setStep(s);
+});
 function setStep(s) {
   C.step = s;
   for (const el of document.querySelectorAll("#steps .step")) el.setAttribute("aria-current", el.dataset.step === s ? "step" : "false");
@@ -1877,6 +2071,20 @@ function startComposeFrom(fen, title) {
   location.hash = "#compose";
   setStep("play");
 }
+// Open the position editor with this position (the starting position, the position now on the board, or the
+// last one made). Moves already played are dropped, so ask first when there are any.
+function editPosition(fen) {
+  const n = C.game ? C.game.history().length : 0;
+  if (n && !confirm(`並べた ${n} 手は消えます。局面を作り直しますか？`)) return false;
+  const f = fen || C.lastSetup || "";
+  C.setupMap = f ? fenToMap(f) : {};
+  C.side = f && f.split(" ")[1] === "b" ? "b" : "w";
+  if (!f) C.tool = "K";
+  C.mode = "setup"; C.game = null; C.sel = null; C.promo = null;
+  setStep("start");
+  return true;
+}
+function playFromSetup(fen) { C.lastSetup = fen; C.startFen = fen; C.game = new Chess(fen); C.sel = null; C.promo = null; setStep("play"); }
 function inferCastling(map) {
   let s = "";
   if (map.e1 === "K") { if (map.h1 === "R") s += "K"; if (map.a1 === "R") s += "Q"; }
@@ -1940,25 +2148,25 @@ function renderCompose(lastMv) {
         if (p === "x") { pal.append(h("button", { class: "erase", type: "button", "aria-pressed": C.tool === "x" ? "true" : "false", onclick: () => { C.tool = "x"; renderCompose(); } }, "消す")); continue; }
         pal.append(h("button", { class: p === p.toUpperCase() ? "w" : "b", type: "button", "aria-label": names[p], title: names[p], "aria-pressed": C.tool === p ? "true" : "false", onclick: () => { C.tool = p; renderCompose(); } }, pieceNode(p)));
       }
-      under.append(pal);
-      const sideSel = h("select", { id: "side", "aria-label": "手番", onchange: e => { C.side = e.target.value; } },
-        h("option", { value: "w", text: "白の手番" }), h("option", { value: "b", text: "黒の手番" }));
-      sideSel.value = C.side;
       const err = h("p", { class: "hint", "aria-live": "polite" });
+      const go = () => { const fen = setupFen(); const m = checkFen(fen); if (m) { err.textContent = m; return; } playFromSetup(fen); };
+      const sideBtn = (v, label) => h("button", { type: "button", class: "sidebtn " + v, "aria-pressed": C.side === v ? "true" : "false", onclick: () => { C.side = v; err.textContent = ""; renderCompose(); } }, h("span", { class: "dot" }), label);
+      // the side to move and the start button: right under the pieces, or at the top of the panel beside the board on wide screens
+      const sideRow = h("div", { class: "siderow" },
+        h("div", { class: "seg2", role: "group", "aria-label": "手番" }, h("span", { class: "lab", text: "手番" }), sideBtn("w", "白"), sideBtn("b", "黒")),
+        h("button", { class: "btn primary", type: "button", onclick: go }, "この局面から指す"));
+      const wideNow = window.matchMedia("(min-width: 900px)").matches;
+      under.append(pal);
+      if (!wideNow) under.append(sideRow, err);
       side.append(h("div", { class: "card" },
         h("h2", { class: "sec", text: "局面を作る" }),
+        wideNow ? sideRow : null, wideNow ? err : null,
         h("p", { class: "hint", text: "下の駒を選んでから、盤のマスを押して置きます。同じ駒のあるマスをもう一度押すと消えます。キャスリングの権利は、玉と飛車が初期位置にあれば自動で付けます。" }),
-        h("div", { class: "row" }, sideSel,
+        h("div", { class: "row" },
           h("button", { class: "btn", type: "button", onclick: () => { C.setupMap = {}; renderCompose(); } }, "全部消す"),
           h("button", { class: "btn", type: "button", onclick: () => { C.setupMap = fenToMap(START_FEN); renderCompose(); } }, "初期配置に戻す")),
         h("div", { class: "row" },
-          h("button", { class: "btn primary", type: "button", onclick: () => {
-            const fen = setupFen(); const m = checkFen(fen);
-            if (m) { err.textContent = m; return; }
-            C.startFen = fen; C.game = new Chess(fen); C.sel = null; setStep("play");
-          } }, "この局面から指す"),
-          h("button", { class: "btn", type: "button", onclick: () => { C.mode = null; renderCompose(); } }, "戻る")),
-        err));
+          h("button", { class: "btn", type: "button", onclick: () => { C.mode = null; renderCompose(); } }, "戻る"))));
       return;
     }
     b.draw(fenToMap(START_FEN), {});
@@ -1969,13 +2177,13 @@ function renderCompose(lastMv) {
       h("p", { class: "hint", text: "対局を最初から並べるなら初期配置から。本の局面図や詰みの問題なら、盤上に駒を置いて局面を作ります。" }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", onclick: () => { C.startFen = START_FEN; C.game = new Chess(); C.sel = null; setStep("play"); } }, "初期配置から"),
-        h("button", { class: "btn", type: "button", onclick: () => { C.mode = "setup"; C.setupMap = {}; C.tool = "K"; renderCompose(); } }, "局面を作る")),
+        h("button", { class: "btn", type: "button", onclick: () => editPosition(C.lastSetup || "") }, C.lastSetup ? "局面を作る（前に作った局面から）" : "局面を作る")),
       h("div", { class: "label", text: "FEN がわかる場合" }),
       h("div", { class: "row" }, fenIn, h("button", { class: "btn", type: "button", onclick: () => {
         const fen = normalizeFen(fenIn.value);
         const m = fen ? checkFen(fen) : "FEN の形式が正しくありません。";
         if (m) { err.textContent = m; return; }
-        C.startFen = fen; C.game = new Chess(fen); C.sel = null; setStep("play");
+        playFromSetup(fen);
       } }, "読み込む")),
       err));
     return;
@@ -2022,7 +2230,11 @@ function renderCompose(lastMv) {
     side.append(h("div", { class: "card" },
       h("h2", { class: "sec", text: "指し手を並べる" }),
       h("p", { class: "hint", text: "本の手順どおりに駒を動かしてください。間違えたら「1手戻す」。並べ終えたら記録に進みます。指し手がなくても、局面だけを保存できます。" }),
-      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: () => setStep("save") }, "記録に進む"))));
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: () => setStep("save") }, "記録に進む")),
+      h("div", { class: "label", text: "局面を作り直す" }),
+      h("div", { class: "row" },
+        h("button", { class: "btn", type: "button", onclick: () => editPosition(C.startFen) }, "開始局面を直す"),
+        h("button", { class: "btn", type: "button", disabled: !hist.length, onclick: () => editPosition(g.fen()) }, "今の局面から作る"))));
     return;
   }
 
@@ -2104,8 +2316,8 @@ $("#clear").addEventListener("click", () => { S.q = ""; $("#q").value = ""; S.ta
 $("#player").addEventListener("input", e => { S.player = e.target.value; S.limit = 150; renderLibrary(); });
 $("#color").addEventListener("change", e => { S.color = e.target.value; renderLibrary(); });
 $("#result").addEventListener("change", e => { S.result = e.target.value; renderLibrary(); });
-function savePrefs() { try { localStorage.setItem("kifu-prefs", JSON.stringify({ sort: S.sort, folder: S.folder })); } catch (e) { /* ignore */ } }
-try { const pr = JSON.parse(localStorage.getItem("kifu-prefs") || "null"); if (pr) { if (pr.folder) S.folder = pr.folder; } /* the sort order stays "created-desc" while the filter box is hidden */ } catch (e) { /* ignore */ }
+function savePrefs() { try { localStorage.setItem("kifu-prefs", JSON.stringify({ sort2: S.sort, folder: S.folder })); } catch (e) { /* ignore */ } }
+try { const pr = JSON.parse(localStorage.getItem("kifu-prefs") || "null"); if (pr) { if (pr.folder) S.folder = pr.folder; if (pr.sort2 && $(`#sort option[value="${pr.sort2}"]`)) S.sort = pr.sort2; } $("#sort").value = S.sort; } catch (e) { /* ignore */ }
 if (cardMode()) S.folder = "all";
 $("#pgn-file").addEventListener("change", async e => {
   const files = Array.from(e.target.files || []);
