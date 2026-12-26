@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 10;
+const APP_VERSION = 12;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -520,6 +520,40 @@ function pgnNotes(pgn) {
 }
 
 function movetextBody(pgn) { return String(pgn).replace(/^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/gm, ""); }
+// Variations written in the PGN as ( … ), nested as deep as they go: [{ id: "p1", par, at, m: [san…], t: {i: text}, nag: {i: n} }].
+// `at` is the move of the parent line that the variation replaces (par null = main line).
+function pgnVariations(pgn) {
+  const body = normalizeNewlines(pgn).split("\n").filter(l => !/^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/.test(l)).join("\n");
+  const out = []; const stack = [{ v: null, n: 0 }]; let pid = 0, i = 0;
+  const cur = () => stack[stack.length - 1];
+  const addText = raw => {
+    const c = cur(); if (!c.v) return;
+    const t = raw.replace(/\[%[^\]]*\]/g, " ").replace(/\s+/g, " ").trim(); if (!t) return;
+    const k = Math.max(1, c.n); c.v.t[k] = c.v.t[k] ? c.v.t[k] + "\n" + t : t;
+  };
+  const addNag = n => { const c = cur(); if (c.v && c.n && NAG_SYM[n] && !c.v.nag[c.n]) c.v.nag[c.n] = n; };
+  while (i < body.length) {
+    const ch = body[i];
+    if (ch === "{") { let j = body.indexOf("}", i + 1); if (j < 0) j = body.length; addText(body.slice(i + 1, j)); i = j + 1; continue; }
+    if (ch === ";") { let j = body.indexOf("\n", i + 1); if (j < 0) j = body.length; addText(body.slice(i + 1, j)); i = j + 1; continue; }
+    if (ch === "(") {
+      const c = cur(); const v = { id: "p" + (++pid), par: c.v ? c.v.id : null, at: Math.max(1, c.n), m: [], t: {}, nag: {} };
+      out.push(v); stack.push({ v, n: 0 }); i++; continue;
+    }
+    if (ch === ")") { if (stack.length > 1) stack.pop(); i++; continue; }
+    if (/\s/.test(ch)) { i++; continue; }
+    let j = i; while (j < body.length && !/[\s{}();]/.test(body[j])) j++;
+    const tok = body.slice(i, j); i = j;
+    if (!tok) continue;
+    if (/^\$\d+$/.test(tok)) { addNag(+tok.slice(1)); continue; }
+    if (/^[!?]+$/.test(tok)) { addNag(SUFFIX_NAG[tok] || 0); continue; }
+    if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) continue;
+    const mv = tok.replace(/^\d+\.*/, ""); if (!mv) continue;
+    const c = cur(); c.n++;
+    if (c.v) { const sfx = mv.match(/[!?]+$/); c.v.m.push(mv.replace(/[!?]+$/, "")); if (sfx) addNag(SUFFIX_NAG[sfx[0]] || 0); }
+  }
+  return out.filter(v => v.m.length);
+}
 function parseGame(pgn) {
   const { headerLines, movetext } = movetextOnly(pgn);
   const headers = {};
@@ -547,7 +581,9 @@ function parseGame(pgn) {
   }
   let notes = null;
   if (/[{;$!?]/.test(movetextBody(pgn))) { try { notes = pgnNotes(pgn); if (notes.length !== verbose.length + 1) notes = null; } catch (e) { notes = null; } }
-  return { ok: true, headers, startFen, verbose, result, finalFen: g.fen(), notes };
+  let vars = null;
+  if (/\(/.test(movetextBody(pgn).replace(/\{[^}]*\}/g, ""))) { try { vars = pgnVariations(pgn); } catch (e) { vars = null; } }
+  return { ok: true, headers, startFen, verbose, result, finalFen: g.fen(), notes, vars };
 }
 
 function fnv1a(str) {
@@ -818,17 +854,23 @@ const NAV_ICONS = {
   next: '<svg viewBox="0 0 24 24"><path d="M7 5.6v12.8a.8.8 0 0 0 1.2.7l9.7-6.4a.8.8 0 0 0 0-1.4L8.2 4.9A.8.8 0 0 0 7 5.6z" fill="currentColor"/></svg>',
   last: '<svg viewBox="0 0 24 24"><rect x="16.7" y="5" width="2.8" height="14" rx="0.8" fill="currentColor"/><path d="M4.5 5.6v12.8a.8.8 0 0 0 1.2.7l9.7-6.4a.8.8 0 0 0 0-1.4L5.7 4.9a.8.8 0 0 0-1.2.7z" fill="currentColor"/></svg>',
 };
+// A position in the game: { v: null, i: ply } on the main line, or { v: variationId, i } after the i-th move of a variation.
+// A variation { id, par, at, m: [san…] } is an alternative to move `at` of its parent line (par null = main line); it
+// starts from the position before that move. Variations come from the PGN (read only, ids p1, p2, …) and from the user
+// (games/<id>.vs, ids u…). Own comments live in games/<id>.mc under "ply" or "variationId:i".
 class Replay {
   constructor(host, opts = {}) {
     this.host = host; this.opts = opts;
+    this.varBar = h("div", { class: "varbar", hidden: true, "aria-live": "polite" });
     this.wrap = h("div", { class: "board-wrap replay" });
     this.board = new Board(this.wrap);
+    this.board.onSquare = sq => { if (this.entry) this.entryTap(sq); };
     this.hintL = h("div", { class: "tap-hint l", "aria-hidden": "true" }); this.hintR = h("div", { class: "tap-hint r", "aria-hidden": "true" });
     this.board.el.append(this.hintL, this.hintR);
     this.plyLabel = h("span", { class: "ply" });
     const b = (label, aria, fn, extra) => h("button", { class: "btn icon" + (extra ? " " + extra : ""), type: "button", "aria-label": aria, title: aria, onclick: fn }, label);
     this.playBtn = b("再生", "自動再生", () => this.togglePlay());
-    const wb = (name, aria, fn, cls) => { const btn = h("button", { class: "wood " + cls, type: "button", "aria-label": aria, title: aria, onclick: fn }); const ic = h("span", { class: "ico", "aria-hidden": "true" }); ic.innerHTML = NAV_ICONS[name]; btn.append(ic); return btn; };
+    const wb = (name, aria, fn, cls) => { const btn = h("button", { class: "wood " + cls, type: "button", "aria-label": aria, title: aria, onclick: () => { if (!this.entry) fn(); } }); const ic = h("span", { class: "ico", "aria-hidden": "true" }); ic.innerHTML = NAV_ICONS[name]; btn.append(ic); return btn; };
     this.extra = h("div", { class: "extra", hidden: true }, this.playBtn,
       h("button", { class: "btn", type: "button", title: "盤を上下反転（F キー）", onclick: () => this.flip() }, "⇅ 盤を反転"));
     const more = h("button", { class: "linkish more-btn", type: "button", "aria-expanded": "false" }, "その他の操作");
@@ -836,22 +878,27 @@ class Replay {
     this.controls = h("div", { class: "controls2" },
       h("div", { class: "navbar" },
         wb("first", "最初へ", () => { this.stop(); this.go(0); }, "end"),
-        wb("prev", "1手戻る", () => { this.stop(); this.go(this.ply - 1); }, "step"),
-        wb("next", "1手進む", () => { this.stop(); this.go(this.ply + 1); }, "step"),
+        wb("prev", "1手戻る", () => { this.stop(); this.step(-1); }, "step"),
+        wb("next", "1手進む", () => { this.stop(); this.step(1); }, "step"),
         wb("last", "最後へ", () => { this.stop(); this.go(this.fens.length - 1); }, "end")),
       h("div", { class: "subbar" }, h("span"), this.plyLabel, more),
       this.extra);
     this.movesEl = h("div", { class: "moves", "aria-label": "指し手" });
-    this.movesEl.addEventListener("click", e => { const btn = e.target.closest("[data-ply]"); if (btn) this.go(+btn.dataset.ply); });
+    this.movesEl.addEventListener("click", e => {
+      if (this.entry) return;
+      const btn = e.target.closest("[data-ply],[data-v]"); if (!btn) return;
+      this.stop();
+      if (btn.dataset.v) this.show({ v: btn.dataset.v, i: +btn.dataset.i }); else this.go(+btn.dataset.ply);
+    });
     // touch: tap the right half to go forward, the left half to go back; swipe left/right as well
     let t0 = null;
     this.wrap.addEventListener("pointerdown", e => {
-      if (e.pointerType === "mouse" || !LOCAL.touchNav || this.fens.length < 2 || e.clientX <= EDGE) { t0 = null; return; }
+      if (this.entry || e.pointerType === "mouse" || !LOCAL.touchNav || (this.fens.length < 2 && !this.vars.size) || e.clientX <= EDGE) { t0 = null; return; }
       t0 = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     });
     this.wrap.addEventListener("pointercancel", () => { t0 = null; });
     this.wrap.addEventListener("pointerup", e => {
-      if (!t0 || e.pointerId !== t0.id) return;
+      if (!t0 || e.pointerId !== t0.id || this.entry) return;
       const dx = e.clientX - t0.x, dy = e.clientY - t0.y, dt = performance.now() - t0.t;
       t0 = null;
       let dir = 0;
@@ -861,14 +908,14 @@ class Replay {
         dir = (e.clientX - r.left) > r.width / 2 ? 1 : -1;
       }
       if (!dir) return;
-      this.stop(); this.go(this.ply + dir);
+      this.stop(); this.step(dir);
       const hint = dir > 0 ? this.hintR : this.hintL;
       hint.classList.add("on"); requestAnimationFrame(() => requestAnimationFrame(() => hint.classList.remove("on")));
     });
     // mouse wheel / trackpad over the board steps through the moves (down = forward, like lichess)
     let acc = 0, lastT = 0;
     this.wrap.addEventListener("wheel", e => {
-      if (e.ctrlKey || this.fens.length < 2 || SET.wheel === "off") return;
+      if (this.entry || e.ctrlKey || (this.fens.length < 2 && !this.vars.size) || SET.wheel === "off") return;
       let dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       if (SET.wheel === "up") dy = -dy;
       if (Math.abs(dy) < Math.abs(e.deltaX)) return;
@@ -876,84 +923,408 @@ class Replay {
       const now = performance.now();
       if (now - lastT > 220) acc = 0;
       lastT = now;
-      if (Math.abs(dy) >= 40 && e.deltaMode !== 0 || Math.abs(dy) >= 90) { acc = 0; this.stop(); this.go(this.ply + (dy > 0 ? 1 : -1)); return; }
+      if (Math.abs(dy) >= 40 && e.deltaMode !== 0 || Math.abs(dy) >= 90) { acc = 0; this.stop(); this.step(dy > 0 ? 1 : -1); return; }
       acc += dy;
-      while (Math.abs(acc) >= 60) { const dir = acc > 0 ? 1 : -1; acc -= dir * 60; this.stop(); this.go(this.ply + dir); }
+      while (Math.abs(acc) >= 60) { const dir = acc > 0 ? 1 : -1; acc -= dir * 60; this.stop(); this.step(dir); }
     }, { passive: false });
     this.noteEl = h("div", { class: "movenote", "aria-live": "polite", hidden: true });
-    host.append(this.wrap, this.controls, this.noteEl, this.movesEl);
-    this.fens = [START_FEN]; this.moves = []; this.notes = null; this.ply = 0; this.timer = null;
+    host.append(this.varBar, this.wrap, this.controls, this.noteEl, this.movesEl);
+    this.fens = [START_FEN]; this.moves = []; this.notes = null; this.mine = {}; this.editing = null; this.ply = 0; this.vp = null; this.timer = null;
+    this.pgnVars = []; this.own = []; this.vars = new Map(); this.kids = new Map(); this.entry = null; this.result = "*";
   }
   load(parsed, startAt = 0) {
     this.stop();
-    this.start = parsed.startFen; this.moves = parsed.verbose; this.notes = parsed.notes || null;
+    this.commitEdit(); this.endEntry(false);
+    this.start = parsed.startFen; this.moves = parsed.verbose; this.notes = parsed.notes || null; this.result = parsed.result || "*";
+    this.mine = Object.assign({}, this.opts.mine ? this.opts.mine() : {});
     const g = new Chess(this.start);
     this.fens = [this.start];
     for (const m of this.moves) { g.move(m.san); this.fens.push(g.fen()); }
+    this.pgnVars = parsed.vars || [];
+    this.own = JSON.parse(JSON.stringify(this.opts.vars ? this.opts.vars() || [] : []));
+    this.buildVars();
     this.renderMoves();
-    this.ply = -1; this.go(Math.min(startAt, this.fens.length - 1), false);
+    this.ply = -1; this.vp = null; this.go(Math.min(startAt, this.fens.length - 1), false);
   }
-  renderMoves() {
-    const el = this.movesEl; el.textContent = "";
-    if (!this.moves.length) { el.append(h("div", { class: "empty", text: "指し手はまだありません" })); return; }
-    const parts = this.start.split(" ");
-    let no = +(parts[5] || 1); let black = parts[1] === "b";
-    let ply = 1;
-    if (black) { el.append(h("span", { class: "no", text: no + "." }), h("span", { text: "…" })); }
-    for (const m of this.moves) {
-      if (!black) el.append(h("span", { class: "no", text: no + "." }));
-      const nt = this.notes && this.notes[ply];
-      el.append(h("button", { type: "button", dataset: { ply: String(ply) }, title: nt && nt.text ? nt.text : null }, m.san,
-        nt && nt.nag ? h("span", { class: "nag nag-" + nt.nag, title: NAG_JA[nt.nag], text: NAG_SYM[nt.nag] }) : null,
-        nt && nt.text ? h("span", { class: "has-note", "aria-label": "コメントあり" }) : null));
-      if (black) no++;
-      black = !black; ply++;
+  // work out every variation's positions; a variation whose start no longer exists, or whose moves are not legal
+  // from there, is cut at the first bad move (and dropped when nothing is left)
+  buildVars() {
+    this.vars = new Map(); this.kids = new Map();
+    const all = [...this.pgnVars.map(v => Object.assign({ own: false }, v)), ...this.own.map(v => ({ id: v.id, par: v.par || null, at: v.at, m: v.m || [], own: true, t: {}, nag: {} }))];
+    let pending = all, progress = true;
+    while (pending.length && progress) {
+      progress = false; const rest = [];
+      for (const v of pending) {
+        const parent = v.par ? this.vars.get(v.par) : null;
+        if (v.par && !parent) { if (all.some(x => x.id === v.par) && pending.some(x => x.id === v.par)) rest.push(v); continue; }
+        const pf = parent ? parent.fens : this.fens;
+        if (!(v.at >= 1) || v.at - 1 >= pf.length) continue;
+        const g = new Chess(pf[v.at - 1]);
+        const fens = [pf[v.at - 1]], verbose = [];
+        for (const t of v.m) {
+          const tt = /^0-0(-0)?[+#]?$/.test(t) ? t.replace(/0/g, "O") : t;
+          const mv = g.move(tt, { sloppy: true }); if (!mv) break;
+          verbose.push(mv); fens.push(g.fen());
+        }
+        progress = true;
+        if (!verbose.length) continue;
+        const x = { id: v.id, par: v.par || null, at: v.at, own: v.own, t: v.t || {}, nag: v.nag || {}, verbose, fens };
+        this.vars.set(v.id, x);
+        const k = (x.par || "") + "|" + x.at;
+        if (!this.kids.has(k)) this.kids.set(k, []);
+        this.kids.get(k).push(x);
+      }
+      pending = rest;
     }
+  }
+  kidsAt(par, at) { return this.kids.get((par || "") + "|" + at) || []; }
+  kidsOf(par) { return [...this.vars.values()].filter(x => x.par === par).sort((a, b) => a.at - b.at); }
+  lineFens(v) { return v ? this.vars.get(v).fens : this.fens; }
+  lineMoves(v) { return v ? this.vars.get(v).verbose : this.moves; }
+  cur() { return this.vp ? { v: this.vp.v, i: this.vp.i } : { v: null, i: this.ply }; }
+  keyOf(p) { return p.v ? p.v + ":" + p.i : String(p.i); }
+  posOfKey(k) { const m = String(k).match(/^(.+):(\d+)$/); if (!m) return { v: null, i: +k }; return this.vars.has(m[1]) ? { v: m[1], i: +m[2] } : null; }
+  // position i = 0 of a variation is the position before its first move, which belongs to the parent line
+  norm(p) { while (p.v && p.i <= 0) { const x = this.vars.get(p.v); p = { v: x.par, i: x.at - 1 }; } return p; }
+  rootPos(p) { while (p.v) { const x = this.vars.get(p.v); p = { v: x.par, i: x.at - 1 }; } return p; }
+  fenOf(p) { return this.lineFens(p.v)[p.i]; }
+  moveAt(p) { return p.i > 0 ? this.lineMoves(p.v)[p.i - 1] : null; }
+  noteAt(p) {
+    if (!p.v) { const nt = this.notes && this.notes[p.i]; return nt ? { nag: nt.nag, text: nt.text } : null; }
+    const x = this.vars.get(p.v); return { nag: x.nag[p.i] || 0, text: x.t[p.i] || "" };
+  }
+  step(d) {
+    const p = this.cur();
+    if (d > 0) { if (p.i < this.lineMoves(p.v).length) this.show({ v: p.v, i: p.i + 1 }); }
+    else if (p.v || p.i > 0) this.show(this.norm({ v: p.v, i: p.i - 1 }));
   }
   go(n, animate = true) {
     n = Math.max(0, Math.min(this.fens.length - 1, n));
-    if (n === this.ply) return;
-    let anim = null;
-    if (animate && n === this.ply + 1) { const m = this.moves[this.ply]; anim = [{ from: m.from, to: m.to }, rookShift(m)]; }
-    else if (animate && n === this.ply - 1) { const m = this.moves[n]; const rs = rookShift(m); anim = [{ from: m.to, to: m.from }, rs && { from: rs.to, to: rs.from }]; }
-    this.ply = n;
-    const last = n > 0 ? [this.moves[n - 1].from, this.moves[n - 1].to] : null;
-    const nt = this.notes && this.notes[n];
-    const badge = nt && nt.nag && n > 0 ? { sq: this.moves[n - 1].to, nag: nt.nag } : null;
-    this.board.draw(fenToMap(this.fens[n]), { last, badge }, anim);
-    this.renderNote(n);
-    const total = this.fens.length - 1;
-    this.plyLabel.textContent = total ? `${n} / ${total}` : "";
-    for (const btn of this.movesEl.querySelectorAll("[data-ply]")) {
-      const cur = +btn.dataset.ply === n;
-      btn.setAttribute("aria-current", cur ? "true" : "false");
-      if (cur) { const top = btn.offsetTop; if (top < this.movesEl.scrollTop || top > this.movesEl.scrollTop + this.movesEl.clientHeight - 30) this.movesEl.scrollTop = top - 60; }
-    }
-    if (n === 0) this.movesEl.scrollTop = 0;
-    if (this.opts.onMove) this.opts.onMove(n);
+    if (n === this.ply && !this.vp) return;
+    this.show({ v: null, i: n }, animate);
   }
-  renderNote(n) {
-    const el = this.noteEl, nt = this.notes && this.notes[n];
+  show(p, animate = true) {
+    p = this.norm(p);
+    if (p.v && !this.vars.has(p.v)) p = { v: null, i: 0 };
+    const was = this.cur();
+    this.commitEdit();
+    let anim = null;
+    if (animate && this.ply >= 0) {
+      const same = was.v === p.v;
+      const fwd = (same && p.i === was.i + 1) || (p.v && p.i === 1 && !same && this.isStartOf(p.v, was));
+      const back = (same && p.i === was.i - 1) || (was.v && was.i === 1 && this.isStartOf(was.v, p));
+      if (fwd) { const m = this.moveAt(p); anim = [{ from: m.from, to: m.to }, rookShift(m)]; }
+      else if (back) { const m = this.moveAt(was); const rs = rookShift(m); anim = [{ from: m.to, to: m.from }, rs && { from: rs.to, to: rs.from }]; }
+    }
+    if (p.v) { this.vp = { v: p.v, i: p.i }; this.ply = this.rootPos(p).i; } else { this.vp = null; this.ply = p.i; }
+    const m = this.moveAt(p), nt = this.noteAt(p);
+    const badge = nt && nt.nag && m ? { sq: m.to, nag: nt.nag } : null;
+    this.board.draw(fenToMap(this.fenOf(p)), { last: m ? [m.from, m.to] : null, badge }, anim);
+    this.renderNote();
+    const total = this.fens.length - 1;
+    this.plyLabel.textContent = p.v ? "変化 " + this.moveLabel(p) : (total ? `${p.i} / ${total}` : "");
+    this.markCurrent(true);
+    if (!p.v && p.i === 0) this.movesEl.scrollTop = 0;
+    this.renderBar();
+    if (!p.v && this.opts.onMove) this.opts.onMove(p.i);
+    if (this.opts.onFen) this.opts.onFen(this.fenOf(p));
+  }
+  isStartOf(v, p) { const x = this.vars.get(v); return x && x.par === p.v && x.at - 1 === p.i; }
+  moveLabel(p) {
+    if (typeof p === "number") p = { v: null, i: p };
+    if (p.i <= 0 && !p.v) return "開始局面";
+    const m = this.moveAt(p), fen = this.lineFens(p.v)[p.i - 1].split(" ");
+    return `${fen[5] || ""}${fen[1] === "b" ? "…" : "."} ${m.san}`;
+  }
+  // the move list: main line in rows; each variation as an indented line under the move it replaces
+  renderMoves() {
+    const el = this.movesEl; el.textContent = "";
+    if (!this.moves.length && !this.vars.size) { el.append(h("div", { class: "empty", text: "指し手はまだありません" })); return; }
+    let mid = false;
+    const blocks = at => {
+      const ks = this.kidsAt(null, at); if (!ks.length) return;
+      if (mid) { el.append(h("span", { class: "fill", text: "…" })); mid = false; }
+      for (const x of ks) this.renderVar(el, x, 1);
+    };
+    for (let ply = 1; ply <= this.moves.length; ply++) {
+      const f = this.fens[ply - 1].split(" "), white = f[1] === "w", m = this.moves[ply - 1];
+      if (white) el.append(h("span", { class: "no", text: (f[5] || 1) + "." }));
+      else if (!mid) el.append(h("span", { class: "no", text: (f[5] || 1) + "." }), h("span", { class: "fill", text: "…" }));
+      const nt = this.notes && this.notes[ply], key = String(ply);
+      el.append(h("button", { type: "button", dataset: { ply: key }, title: nt && nt.text ? nt.text : null }, m.san,
+        nt && nt.nag ? h("span", { class: "nag nag-" + nt.nag, title: NAG_JA[nt.nag], text: NAG_SYM[nt.nag] }) : null,
+        nt && nt.text ? h("span", { class: "has-note", "aria-label": "注記のコメントあり" }) : null,
+        this.mine[key] ? h("span", { class: "my-note", "aria-label": "自分のコメントあり", title: this.mine[key] }, "✎") : null));
+      mid = white;
+      blocks(ply);
+    }
+    blocks(this.moves.length + 1);
+  }
+  renderVar(el, x, depth) {
+    const box = h("div", { class: "var d" + Math.min(depth, 5) + (x.own ? " own" : ""), role: "group", "aria-label": "変化" });
+    for (let i = 1; i <= x.verbose.length; i++) {
+      const f = x.fens[i - 1].split(" "), white = f[1] === "w", m = x.verbose[i - 1], key = x.id + ":" + i;
+      if (white) box.append(h("span", { class: "vno", text: (f[5] || 1) + "." }));
+      else if (i === 1) box.append(h("span", { class: "vno", text: (f[5] || 1) + "…" }));
+      const nag = x.nag[i];
+      box.append(h("button", { type: "button", dataset: { v: x.id, i: String(i) } }, m.san,
+        nag ? h("span", { class: "nag nag-" + nag, title: NAG_JA[nag], text: NAG_SYM[nag] }) : null));
+      if (x.t[i]) box.append(h("span", { class: "vt", text: x.t[i] }));
+      if (this.mine[key]) box.append(h("span", { class: "vc", title: this.mine[key], text: "✎ " + this.mine[key] }));
+    }
+    // spaces between the moves, so the line reads (and copies) as "13… Bxc3 14. Nxc3"
+    for (const n of [...box.childNodes].slice(1)) box.insertBefore(document.createTextNode(" "), n);
+    el.append(box);
+    for (const k of this.kidsOf(x.id)) this.renderVar(el, k, depth + 1);
+  }
+  markCurrent(scroll = false) {
+    const p = this.cur();
+    for (const btn of this.movesEl.querySelectorAll("[data-ply],[data-v]")) {
+      const on = p.v ? (btn.dataset.v === p.v && +btn.dataset.i === p.i) : (!btn.dataset.v && +btn.dataset.ply === p.i);
+      btn.setAttribute("aria-current", on ? "true" : "false");
+      if (on && scroll) {
+        const top = btn.offsetTop;
+        if (top < this.movesEl.scrollTop || top > this.movesEl.scrollTop + this.movesEl.clientHeight - 30) this.movesEl.scrollTop = top - 60;
+      }
+    }
+  }
+  canEdit() { return !!(this.opts.canEdit && this.opts.canEdit() && this.gameId); }
+  canComment() { return !!(this.opts.onComment && this.canEdit() && this.fens.length > 0); }
+  // own comment of the position shown: written in the box under the board and saved when the box loses focus,
+  // when another move is shown, or with 完了
+  commitEdit() {
+    const ed = this.editing; if (!ed) return;
+    this.editing = null;
+    const text = ed.ta.value.replace(/\s+$/, "");
+    if (text === (this.mine[ed.key] || "")) return;
+    if (text) this.mine[ed.key] = text; else delete this.mine[ed.key];
+    this.opts.onComment(ed.gid, Object.assign({}, this.mine), ed.key, text);
+    this.renderMoves(); this.markCurrent();
+  }
+  startEdit() { this.renderNote(true); }
+  renderNote(edit = false) {
+    const el = this.noteEl, p = this.cur(), key = this.keyOf(p), nt = this.noteAt(p);
     el.textContent = "";
-    if (!nt || (!nt.nag && !nt.text)) { el.hidden = true; return; }
+    if (this.entry) { el.hidden = true; return; }
+    const hasNote = nt && (nt.nag || nt.text), mine = this.mine[key] || "", can = this.canComment(), first = !p.v && p.i === 0;
+    const label = this.moveLabel(p), vlabel = (p.v ? "変化 " : "") + label;
+    if (!hasNote && !mine && !can) { el.hidden = true; return; }
     el.hidden = false;
-    if (n > 0) {
-      const m = this.moves[n - 1], fen = this.fens[n - 1].split(" ");
-      const head = h("div", { class: "head" }, h("span", { class: "san", text: `${fen[5] || ""}${fen[1] === "b" ? "…" : "."} ${m.san}` }));
+    if (!first && hasNote) {
+      const head = h("div", { class: "head" }, h("span", { class: "san", text: label }));
       if (nt.nag) head.append(h("span", { class: "nag nag-" + nt.nag, text: NAG_SYM[nt.nag] }), h("span", { text: NAG_JA[nt.nag] }));
       el.append(head);
     }
-    if (nt.text) el.append(h("div", { class: "txt", text: nt.text }));
+    if (hasNote && nt.text) el.append(h("div", { class: "txt", text: nt.text }));
+    if (edit && can) {
+      const ta = h("textarea", { class: "my-edit", rows: 3, "aria-label": `${vlabel} のコメント`, placeholder: "この手について思ったこと（自動で保存されます）" });
+      ta.value = mine;
+      const done = h("button", { class: "btn primary", type: "button" }, "完了");
+      this.editing = { key, ta, gid: this.gameId };
+      ta.addEventListener("blur", () => setTimeout(() => { if (this.editing && this.editing.ta === ta && document.activeElement !== done) { this.commitEdit(); this.renderNote(); } }, 0));
+      done.addEventListener("click", () => { this.commitEdit(); this.renderNote(); });
+      el.append(h("div", { class: "mine editing" }, h("div", { class: "mhead", text: `自分のコメント（${vlabel}）` }), ta, h("div", { class: "row" }, done)));
+      ta.focus();
+      return;
+    }
+    if (mine) el.append(h("div", { class: "mine" }, h("div", { class: "mhead", text: hasNote && !first ? "自分のコメント" : `自分のコメント（${vlabel}）` }), h("div", { class: "txt", text: mine })));
+    if (can) el.append(h("div", { class: "row mine-tools" },
+      h("button", { class: "linkish", type: "button", onclick: () => this.startEdit() }, mine ? "✎ コメントを直す" : (first ? "✎ 開始局面にコメントを書く" : `✎ ${label} にコメントを書く`)),
+      this.opts.onVars ? h("button", { class: "linkish add-var", type: "button", onclick: () => this.beginEntry() }, "＋ ここから変化を入れる") : null));
+  }
+  setMine(m) { this.mine = Object.assign({}, m || {}); this.renderMoves(); this.markCurrent(); if (!this.editing) this.renderNote(); }
+  // own variations changed elsewhere (another device): rebuild, staying on the same position when it still exists
+  setOwn(vs, mc) {
+    const key = this.keyOf(this.cur());
+    this.own = JSON.parse(JSON.stringify(vs || [])); this.mine = Object.assign({}, mc || {});
+    this.buildVars(); this.renderMoves();
+    const p = this.posOfKey(key);
+    this.vp = null; this.show(p && (!p.v || p.i <= this.vars.get(p.v).verbose.length) ? p : { v: null, i: this.ply }, false);
+  }
+  // ---- the bar above the board: which variation is shown, or the variation being written ----
+  renderBar() {
+    const bar = this.varBar; bar.textContent = "";
+    const p = this.cur();
+    if (this.entry) {
+      const e = this.entry;
+      bar.hidden = false; bar.classList.add("entering");
+      const txt = this.draftText();
+      bar.append(h("div", { class: "vb-main" }, h("b", { text: "変化を入力中" }),
+        h("span", { class: "vb-txt", text: txt || "盤の駒を動かすと手が足されます" })));
+      if (e.promo) {
+        const color = new Chess(e.fens[e.fens.length - 1]).turn();
+        bar.append(h("div", { class: "vb-btns promo" }, h("span", { text: "成る駒：" }), ...["q", "r", "b", "n"].map(t =>
+          h("button", { type: "button", class: "btn", "aria-label": { q: "クイーン", r: "ルーク", b: "ビショップ", n: "ナイト" }[t], onclick: () => this.entryMove({ from: e.promo.from, to: e.promo.to, promotion: t }) }, pieceNode(color === "w" ? t.toUpperCase() : t)))));
+        return;
+      }
+      bar.append(h("div", { class: "vb-btns" },
+        h("button", { class: "btn", type: "button", disabled: !e.moves.length, onclick: () => { e.moves.pop(); e.fens.pop(); e.sel = null; this.drawEntry(); } }, "1手戻す"),
+        h("button", { class: "btn", type: "button", onclick: () => this.endEntry(false) }, "やめる"),
+        h("button", { class: "btn primary", type: "button", onclick: () => this.endEntry(true) }, "完了")));
+      return;
+    }
+    bar.classList.remove("entering");
+    if (!p.v) { bar.hidden = true; return; }
+    bar.hidden = false;
+    let top = this.vars.get(p.v); while (top.par) top = this.vars.get(top.par);
+    const root = { v: null, i: top.at };
+    const from = this.moveLabel({ v: top.id, i: 1 });
+    const x = this.vars.get(p.v);
+    bar.append(h("div", { class: "vb-main" }, h("b", { text: "変化を表示中" }),
+      h("span", { class: "vb-txt", text: `${from} から` + (top.at <= this.moves.length ? `（本線は ${this.moveLabel(root)}）` : "") })),
+      h("div", { class: "vb-btns" },
+        x.own && this.canEdit() && this.opts.onVars ? h("button", { class: "btn", type: "button", onclick: () => this.cutHere() }, "この手から消す") : null,
+        h("button", { class: "btn primary", type: "button", onclick: () => { this.stop(); this.show(this.rootPos(p)); } }, "本線に戻る")));
+  }
+  // ---- writing a variation: from the position shown, move the pieces on the board ----
+  beginEntry() {
+    if (!this.canEdit() || !this.opts.onVars) return;
+    this.stop(); this.commitEdit();
+    const p = this.cur();
+    this.entry = { base: p, moves: [], fens: [this.fenOf(p)], sel: null, promo: null };
+    this.host.classList.add("var-entry");
+    this.board.el.classList.add("interactive");
+    this.drawEntry();
+  }
+  drawEntry() {
+    const e = this.entry; if (!e) return;
+    const fen = e.fens[e.fens.length - 1], g = new Chess(fen);
+    const lm = e.moves.length ? e.moves[e.moves.length - 1] : this.moveAt(e.base);
+    const targets = e.sel ? g.moves({ square: e.sel, verbose: true }).map(m => m.to) : [];
+    this.board.draw(fenToMap(fen), { last: lm ? [lm.from, lm.to] : null, sel: e.sel, targets });
+    this.plyLabel.textContent = "変化を入力中";
+    this.renderNote(); this.renderBar();
+    if (this.opts.onFen) this.opts.onFen(fen);
+  }
+  draftText() {
+    const e = this.entry; if (!e || !e.moves.length) return "";
+    const out = [];
+    e.moves.forEach((m, k) => { const f = e.fens[k].split(" "); if (f[1] === "w") out.push(f[5] + ". " + m.san); else out.push((k === 0 ? f[5] + "… " : "") + m.san); });
+    return out.join(" ");
+  }
+  entryTap(sq) {
+    const e = this.entry; if (!e || e.promo) return;
+    const g = new Chess(e.fens[e.fens.length - 1]);
+    if (e.sel) {
+      const legal = g.moves({ square: e.sel, verbose: true }).filter(m => m.to === sq);
+      if (legal.length) {
+        if (legal.some(m => m.promotion)) { e.promo = { from: e.sel, to: sq }; e.sel = null; this.renderBar(); return; }
+        this.entryMove({ from: e.sel, to: sq }); return;
+      }
+    }
+    const pc = g.get(sq);
+    e.sel = pc && pc.color === g.turn() && e.sel !== sq ? sq : null;
+    this.drawEntry();
+  }
+  entryMove(mvIn) {
+    const e = this.entry; const before = e.fens[e.fens.length - 1];
+    const g = new Chess(before); const mv = g.move(mvIn);
+    e.sel = null; e.promo = null;
+    if (!mv) { this.drawEntry(); return; }
+    // while nothing is written yet, a move that is already in the game (or in a variation) just follows it
+    if (!e.moves.length) {
+      const p = e.base, line = this.lineMoves(p.v);
+      let nxt = null;
+      if (p.i < line.length && line[p.i].san === mv.san) nxt = { v: p.v, i: p.i + 1 };
+      else { const k = this.kidsAt(p.v, p.i + 1).find(x => x.verbose[0].san === mv.san); if (k) nxt = { v: k.id, i: 1 }; }
+      if (nxt) {
+        e.base = nxt; e.fens = [this.fenOf(nxt)];
+        this.show(nxt); this.entry = e; this.drawEntry(); return;
+      }
+    }
+    e.moves.push(mv); e.fens.push(g.fen());
+    const anim = [{ from: mv.from, to: mv.to }, rookShift(mv)];
+    this.drawEntry();
+    this.board.draw(this.board.map, this.board.marks, anim);
+  }
+  endEntry(save) {
+    const e = this.entry; if (!e) return;
+    this.entry = null;
+    this.host.classList.remove("var-entry");
+    this.board.el.classList.remove("interactive");
+    if (!save || !e.moves.length) { this.vp = null; this.ply = -1; this.show(e.base, false); return; }
+    const sans = e.moves.map(m => m.san), p = e.base;
+    let target;
+    const x = p.v ? this.vars.get(p.v) : null;
+    if (x && x.own && p.i === x.verbose.length) {
+      const o = this.own.find(v => v.id === x.id); o.m = o.m.concat(sans);
+      target = { v: x.id, i: p.i + sans.length };
+    } else {
+      const id = "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      this.own.push({ id, par: p.v, at: p.i + 1, m: sans });
+      target = { v: id, i: sans.length };
+    }
+    this.saveVars();
+    this.vp = null; this.ply = -1; this.show(target, false);
+  }
+  saveVars() {
+    this.buildVars(); this.renderMoves();
+    this.opts.onVars(this.gameId, JSON.parse(JSON.stringify(this.own)), Object.assign({}, this.mine));
+  }
+  // remove the move shown and everything after it in this own variation (the whole variation when it is its first move),
+  // with the variations that branch off the removed part and their comments
+  cutHere() {
+    const p = this.cur(); const x = p.v && this.vars.get(p.v);
+    if (!x || !x.own) return;
+    if (!confirm(`${this.moveLabel(p)} から後の手を消しますか？（この先の変化とコメントも消えます）`)) return;
+    const drop = new Set();
+    const dropTree = id => { drop.add(id); for (const k of this.kidsOf(id)) dropTree(k.id); };
+    if (p.i === 1) dropTree(x.id);
+    else for (const k of this.kidsOf(x.id)) if (k.at > p.i) dropTree(k.id);
+    for (const k of Object.keys(this.mine)) {
+      const m = k.match(/^(.+):(\d+)$/); if (!m) continue;
+      if (drop.has(m[1]) || (m[1] === x.id && +m[2] >= p.i)) delete this.mine[k];
+    }
+    this.own = this.own.filter(v => !drop.has(v.id));
+    const o = this.own.find(v => v.id === x.id); if (o) o.m = o.m.slice(0, p.i - 1);
+    const back = this.norm({ v: x.id, i: p.i - 1 });
+    const backKey = back.v && drop.has(back.v) ? null : back;
+    this.saveVars();
+    this.vp = null; this.ply = -1; this.show(backKey || this.rootPos(p), false);
+  }
+  // the PGN with own comments as {…} and every variation as ( … ); the stored PGN is not changed
+  exportPgn(raw) {
+    const ownComments = Object.keys(this.mine).some(k => String(this.mine[k] || "").trim());
+    if (!ownComments && !this.own.length) return raw;
+    const heads = normalizeNewlines(raw).split("\n").filter(l => /^\s*\[[A-Za-z0-9_]+\s+".*"\s*\]\s*$/.test(l)).map(l => l.trim());
+    const cm = s => "{" + String(s).replace(/[{}]/g, c => c === "{" ? "(" : ")").replace(/\s+/g, " ").trim() + "}";
+    const line = (x, lead) => {
+      const fens = x ? x.fens : this.fens, moves = x ? x.verbose : this.moves, id = x ? x.id : null;
+      const out = lead ? [lead] : [];
+      let needNum = true;
+      if (!x) { const n0 = this.notes && this.notes[0]; if (n0 && n0.text) out.push(cm(n0.text)); if (this.mine["0"]) out.push(cm(this.mine["0"])); }
+      for (let i = 1; i <= moves.length; i++) {
+        const f = fens[i - 1].split(" ");
+        if (f[1] === "w") out.push(f[5] + "."); else if (needNum) out.push(f[5] + "...");
+        needNum = false;
+        const nt = this.noteAt({ v: id, i });
+        out.push(moves[i - 1].san + (nt && nt.nag ? " $" + nt.nag : ""));
+        if (nt && nt.text) { out.push(cm(nt.text)); needNum = true; }
+        const my = this.mine[this.keyOf({ v: id, i })];
+        if (my) { out.push(cm(my)); needNum = true; }
+        for (const k of this.kidsAt(id, i)) { out.push("(" + line(k) + ")"); needNum = true; }
+      }
+      // a variation that goes on from the end of its line: written as the last move again, then the continuation
+      for (const k of this.kidsAt(id, moves.length + 1)) {
+        if (!moves.length) { out.push(cm("変化：" + line(k))); continue; }
+        const f = fens[moves.length - 1].split(" ");
+        out.push("(" + line(k, (f[1] === "w" ? f[5] + ". " : f[5] + "... ") + moves[moves.length - 1].san) + ")");
+      }
+      return out.join(" ");
+    };
+    return heads.join("\n") + (heads.length ? "\n\n" : "") + (line(null) + " " + this.result).trim() + "\n";
   }
   flip() { this.board.setFlip(!this.board.flip); }
   togglePlay() { if (this.timer) this.stop(); else this.play(); }
   play() {
+    if (this.entry) return;
+    if (this.vp || this.ply >= this.fens.length - 1) this.go(this.vp ? this.ply : 0, false);
     if (this.ply >= this.fens.length - 1) this.go(0, false);
     this.playBtn.textContent = "停止"; this.playBtn.setAttribute("aria-label", "一時停止");
     this.timer = setInterval(() => { if (this.ply >= this.fens.length - 1) this.stop(); else this.go(this.ply + 1); }, Math.max(250, +SET.speed || 900));
   }
   stop() { if (this.timer) clearInterval(this.timer); this.timer = null; this.playBtn.textContent = "再生"; this.playBtn.setAttribute("aria-label", "自動再生"); }
-  currentFen() { return this.fens[this.ply]; }
+  currentFen() { return this.entry ? this.entry.fens[this.entry.fens.length - 1] : this.fenOf(this.cur()); }
 }
 
 /* ---------- state & data ---------- */
@@ -1591,7 +1962,15 @@ function buildDetailShell(host) {
   host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
-  replay = new Replay(bcol, { onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); } });
+  replay = new Replay(bcol, {
+    onMove: n => { if (D.id && replay && replay.gameId === D.id) rememberPly(D.id, n); },
+    mine: () => (S.games.get(replay.gameId) || {}).mc || {},
+    vars: () => (S.games.get(replay.gameId) || {}).vs || [],
+    canEdit: () => !!(S.db && S.canWrite),
+    onComment: (gid, all) => saveComments(gid, all),
+    onVars: (gid, vs, mc) => saveVariations(gid, vs, mc),
+    onFen: fen => renderCaps(fen),
+  });
   D.head = h("div", { class: "match-head" });
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
@@ -1609,6 +1988,7 @@ function buildDetailShell(host) {
     h("div", { class: "card" }, D.title, D.facts, D.folderBox = h("div", { class: "row" })),
     h("div", { class: "card" }, h("div", { class: "label", text: "タグ" }), D.tagbox),
     h("div", { class: "card" }, h("div", { class: "label", text: "メモ" }), D.note, h("div", { class: "row" }, D.noteSave)),
+    D.mcBox = h("div", { class: "card mclist", hidden: true }),
     h("div", { class: "row" },
       h("button", { class: "btn", type: "button", onclick: copyPgn }, "PGN をコピー"),
       h("button", { class: "btn", type: "button", onclick: setThumbHere }, "この局面をサムネイルに"),
@@ -1638,6 +2018,10 @@ function renderDetail() {
   }
   if (document.activeElement !== D.title) D.title.value = g.title || "";
   if (!D.noteDirty && document.activeElement !== D.note) D.note.value = g.note || "";
+  if (replay && replay.gameId === D.id && !replay.editing && !replay.entry) {
+    if (stableStr(g.vs || []) !== stableStr(replay.own)) { replay.setOwn(g.vs, g.mc); renderCommentList(); }
+    else if (stableStr(g.mc || {}) !== stableStr(replay.mine)) { replay.setMine(g.mc); renderCommentList(); }
+  }
   renderMatchHead(g, S.selId);
   D.facts.textContent = "";
   const fact = (k, v) => { if (v) D.facts.append(h("dt", { text: k }), h("dd", null, v)); };
@@ -1662,15 +2046,18 @@ function renderMatchHead(g, id) {
   if (D.headSig !== sig) {
     D.headSig = sig;
     box.textContent = "";
+    D.capBox = { w: h("div", { class: "caps" }), b: h("div", { class: "caps" }) };
     if (!g.white && !g.black) {
-      box.append(h("div", { class: "one", text: g.title || "無題の棋譜" }));
+      box.append(h("div", { class: "one", text: g.title || "無題の棋譜" }),
+        h("div", { class: "capline" }, h("span", { class: "side-dot w", title: "白" }), D.capBox.w, h("span", { class: "side-dot b", title: "黒" }), D.capBox.b));
     } else {
-      const side = (name, c) => h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") },
+      const side = (name, c) => h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") },
         h("span", { class: "side-dot " + c, title: c === "w" ? "白" : "黒" }), h("span", { class: "sr", text: c === "w" ? "白：" : "黒：" }),
-        name ? h("span", { class: "nm", text: name }) : h("span", { class: "unk", text: "不明" }));
+        name ? h("span", { class: "nm", text: name }) : h("span", { class: "unk", text: "不明" })), D.capBox[c]);
       const r = g.result && g.result !== "*" ? resultLabel(g.result) : "–";
       box.append(side(g.white, "w"), h("span", { class: "res", title: "結果", text: r }), side(g.black, "b"));
     }
+    renderCaps();
     if (!D.favBtn) {
       D.favBtn = h("button", { class: "fav-btn", type: "button", onclick: () => { const cur = S.games.get(S.selId); if (cur) setFav(S.selId, !cur.fav); } },
         h("span", { class: "st", "aria-hidden": "true" }), FAV_NAME);
@@ -1747,6 +2134,7 @@ async function loadGameBoard(id) {
     replay.board.setFlip(autoFlipFor(S.games.get(id)));
     replay.gameId = id;
     replay.load(parsed, RESUME.plies[id] || 0);
+    renderCommentList();
     D.status.textContent = COARSE ? (LOCAL.touchNav ? "盤の右半分を軽く叩くと進み、左半分で戻ります。左右のスワイプでも動かせます。" : "") : "← → キーやマウスホイールでも一手ずつ動かせます。F キーで盤を反転します。";
   } catch (e) {
     if (S.selId === id) D.status.textContent = "棋譜を読み込めませんでした。通信状況を確かめてください。";
@@ -1771,6 +2159,83 @@ async function setFolderCover() {
   if (!g || !g.folder || !S.folders.has(g.folder)) { toast("フォルダに入っている棋譜で使えます"); return; }
   try { await withRetry(() => S.db.doc("folders/" + g.folder).update({ cover: S.selId })); toast(`「${S.folders.get(g.folder).name}」の表紙にしました`); }
   catch (e) { toast(errText(e)); }
+}
+/* own comments of each move: games/<id>.mc = { "<ply>": "text" } (0 = the starting position) */
+async function saveComments(id, all) {
+  if (!S.db || !S.canWrite || !id) return;
+  const g = S.games.get(id); const before = g ? g.mc : undefined;
+  if (g) g.mc = all;
+  if (id === D.id) renderCommentList();
+  try { await withRetry(() => S.db.doc("games/" + id).update({ mc: all, updatedAt: Date.now() })); toast("コメントを保存しました"); }
+  catch (e) { if (g) g.mc = before; if (replay && replay.gameId === id) replay.setMine(before); if (id === D.id) renderCommentList(); toast(errText(e)); }
+}
+async function saveVariations(id, vs, mc) {
+  if (!S.db || !S.canWrite || !id) return;
+  const g = S.games.get(id); const before = g ? { vs: g.vs, mc: g.mc } : null;
+  if (g) { g.vs = vs; g.mc = mc; }
+  if (id === D.id) renderCommentList();
+  try { await withRetry(() => S.db.doc("games/" + id).update({ vs, mc, updatedAt: Date.now() })); toast("変化を保存しました"); }
+  catch (e) {
+    if (g) { g.vs = before.vs; g.mc = before.mc; }
+    if (replay && replay.gameId === id) replay.setOwn(before && before.vs, before && before.mc);
+    if (id === D.id) renderCommentList();
+    toast(errText(e));
+  }
+}
+// own comments in move order: main-line moves by ply; a variation's moves right after the move they branch from
+function renderCommentList() {
+  const box = D.mcBox; if (!box) return;
+  box.textContent = "";
+  const g = S.games.get(D.id) || {}, mc = g.mc || {};
+  const items = [];
+  if (replay) for (const k of Object.keys(mc)) {
+    if (!mc[k]) continue;
+    const p = replay.posOfKey(k); if (!p) continue;
+    if (p.v ? p.i < 1 || p.i > replay.vars.get(p.v).verbose.length : p.i >= replay.fens.length) continue;
+    const path = []; let q = p;
+    while (q.v) { path.unshift(q.i); const x = replay.vars.get(q.v); path.unshift(x.at - 0.5); q = { v: x.par, i: x.at - 1 }; }
+    path.unshift(q.v === null && p.v ? replay.rootPos(p).i + 0.5 : p.i);
+    items.push({ k, p, path: p.v ? path : [p.i] });
+  }
+  items.sort((a, b) => { for (let i = 0; i < Math.max(a.path.length, b.path.length); i++) { const d = (a.path[i] ?? -1) - (b.path[i] ?? -1); if (d) return d; } return 0; });
+  box.hidden = !items.length;
+  if (!items.length) return;
+  box.append(h("div", { class: "label", text: `1手ごとのコメント（${items.length}）` }),
+    h("ol", { class: "mcl" }, items.map(it => h("li", null, h("button", { type: "button", onclick: () => { replay.stop(); replay.show(it.p); replay.wrap.scrollIntoView({ block: "nearest", behavior: "smooth" }); } },
+      h("span", { class: "mv", text: (it.p.v ? "変化 " : "") + replay.moveLabel(it.p) }), h("span", { class: "tx", text: mc[it.k] }))))));
+}
+/* captured pieces under each name, and the material lead (+3 …); counted against a full set, as chess.com does */
+const CAP_W = { p: "♙", n: "♘", b: "♗", r: "♖", q: "♕" }, CAP_B = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛" };
+function capturedOf(fen) {
+  const cnt = {}; for (const ch of String(fen).split(" ")[0]) if (/[pnbrqkPNBRQK]/.test(ch)) cnt[ch] = (cnt[ch] || 0) + 1;
+  const FULL = { p: 8, n: 2, b: 2, r: 2, q: 1 }, VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+  const lost = up => {
+    const c = t => cnt[up ? t.toUpperCase() : t] || 0;
+    let extra = 0; for (const t of ["n", "b", "r", "q"]) extra += Math.max(0, c(t) - FULL[t]);
+    const out = [];
+    for (let i = 0; i < Math.max(0, 8 - c("p") - extra); i++) out.push("p");
+    for (const t of ["n", "b", "r", "q"]) for (let i = c(t); i < FULL[t]; i++) out.push(t);
+    return out;
+  };
+  let mat = 0; for (const [ch, n] of Object.entries(cnt)) { const v = VAL[ch.toLowerCase()] || 0; mat += ch === ch.toUpperCase() ? v * n : -v * n; }
+  return { byWhite: lost(false), byBlack: lost(true), lead: mat };
+}
+function capsRow(list, glyphs, lead, label) {
+  const row = h("div", { class: "caps", "aria-label": label + (list.length ? "：" + list.length + "個" : "：なし") + (lead > 0 ? "、+" + lead : "") });
+  let prev = null, grp = null;
+  for (const t of list) { if (t !== prev) { grp = h("span", { class: "grp" }); row.append(grp); prev = t; } grp.append(h("span", { text: glyphs[t] + "\uFE0E" })); }
+  if (lead > 0) row.append(h("span", { class: "adv", text: "+" + lead }));
+  return row;
+}
+function renderCaps(fen) {
+  if (fen) D.capFen = fen;
+  if (!D.capFen || !D.capBox) return;
+  const c = capturedOf(D.capFen);
+  for (const [box, list, glyphs, lead, label] of [[D.capBox.w, c.byWhite, CAP_B, c.lead, "白が取った駒"], [D.capBox.b, c.byBlack, CAP_W, -c.lead, "黒が取った駒"]]) {
+    if (!box) continue;
+    box.textContent = ""; box.append(...capsRow(list, glyphs, lead, label).childNodes);
+    box.setAttribute("aria-label", capsRow(list, glyphs, lead, label).getAttribute("aria-label"));
+  }
 }
 async function saveField(field, value) {
   if (!S.db || !S.canWrite || !S.selId) return false;
@@ -1801,7 +2266,7 @@ async function armDelete() {
   } catch (e) { toast(errText(e)); }
 }
 async function copyPgn() {
-  const text = D.pgn || "";
+  const text = !D.pgn ? "" : replay && replay.gameId === D.id ? replay.exportPgn(D.pgn) : D.pgn;
   if (!text) return;
   try { await navigator.clipboard.writeText(text); toast("PGN をコピーしました"); }
   catch (e) {
@@ -1943,6 +2408,18 @@ function composeBoard() {
   if (!C.board) C.board = new Board($("#compose-board"), { onSquare: composeTap });
   return C.board;
 }
+$("#steps").addEventListener("click", e => {
+  const st = e.target.closest("[data-step]"); if (!st) return;
+  const s = st.dataset.step;
+  if (s === "start") {
+    if (C.step === "start") return;
+    if (C.startFen !== START_FEN) { editPosition(C.startFen); return; }
+    const n = C.game ? C.game.history().length : 0;
+    if (n && !confirm(`並べた ${n} 手は消えます。開始局面を選び直しますか？`)) return;
+    C.game = null; C.mode = null; C.sel = null; C.promo = null; setStep("start");
+  }
+  else if (C.game) setStep(s);
+});
 function setStep(s) {
   C.step = s;
   for (const el of document.querySelectorAll("#steps .step")) el.setAttribute("aria-current", el.dataset.step === s ? "step" : "false");
@@ -1954,6 +2431,20 @@ function startComposeFrom(fen, title) {
   location.hash = "#compose";
   setStep("play");
 }
+// Open the position editor with this position (the starting position, the position now on the board, or the
+// last one made). Moves already played are dropped, so ask first when there are any.
+function editPosition(fen) {
+  const n = C.game ? C.game.history().length : 0;
+  if (n && !confirm(`並べた ${n} 手は消えます。局面を作り直しますか？`)) return false;
+  const f = fen || C.lastSetup || "";
+  C.setupMap = f ? fenToMap(f) : {};
+  C.side = f && f.split(" ")[1] === "b" ? "b" : "w";
+  if (!f) C.tool = "K";
+  C.mode = "setup"; C.game = null; C.sel = null; C.promo = null;
+  setStep("start");
+  return true;
+}
+function playFromSetup(fen) { C.lastSetup = fen; C.startFen = fen; C.game = new Chess(fen); C.sel = null; C.promo = null; setStep("play"); }
 function inferCastling(map) {
   let s = "";
   if (map.e1 === "K") { if (map.h1 === "R") s += "K"; if (map.a1 === "R") s += "Q"; }
@@ -2017,25 +2508,25 @@ function renderCompose(lastMv) {
         if (p === "x") { pal.append(h("button", { class: "erase", type: "button", "aria-pressed": C.tool === "x" ? "true" : "false", onclick: () => { C.tool = "x"; renderCompose(); } }, "消す")); continue; }
         pal.append(h("button", { class: p === p.toUpperCase() ? "w" : "b", type: "button", "aria-label": names[p], title: names[p], "aria-pressed": C.tool === p ? "true" : "false", onclick: () => { C.tool = p; renderCompose(); } }, pieceNode(p)));
       }
-      under.append(pal);
-      const sideSel = h("select", { id: "side", "aria-label": "手番", onchange: e => { C.side = e.target.value; } },
-        h("option", { value: "w", text: "白の手番" }), h("option", { value: "b", text: "黒の手番" }));
-      sideSel.value = C.side;
       const err = h("p", { class: "hint", "aria-live": "polite" });
+      const go = () => { const fen = setupFen(); const m = checkFen(fen); if (m) { err.textContent = m; return; } playFromSetup(fen); };
+      const sideBtn = (v, label) => h("button", { type: "button", class: "sidebtn " + v, "aria-pressed": C.side === v ? "true" : "false", onclick: () => { C.side = v; err.textContent = ""; renderCompose(); } }, h("span", { class: "dot" }), label);
+      // the side to move and the start button: right under the pieces, or at the top of the panel beside the board on wide screens
+      const sideRow = h("div", { class: "siderow" },
+        h("div", { class: "seg2", role: "group", "aria-label": "手番" }, h("span", { class: "lab", text: "手番" }), sideBtn("w", "白"), sideBtn("b", "黒")),
+        h("button", { class: "btn primary", type: "button", onclick: go }, "この局面から指す"));
+      const wideNow = window.matchMedia("(min-width: 900px)").matches;
+      under.append(pal);
+      if (!wideNow) under.append(sideRow, err);
       side.append(h("div", { class: "card" },
         h("h2", { class: "sec", text: "局面を作る" }),
+        wideNow ? sideRow : null, wideNow ? err : null,
         h("p", { class: "hint", text: "下の駒を選んでから、盤のマスを押して置きます。同じ駒のあるマスをもう一度押すと消えます。キャスリングの権利は、玉と飛車が初期位置にあれば自動で付けます。" }),
-        h("div", { class: "row" }, sideSel,
+        h("div", { class: "row" },
           h("button", { class: "btn", type: "button", onclick: () => { C.setupMap = {}; renderCompose(); } }, "全部消す"),
           h("button", { class: "btn", type: "button", onclick: () => { C.setupMap = fenToMap(START_FEN); renderCompose(); } }, "初期配置に戻す")),
         h("div", { class: "row" },
-          h("button", { class: "btn primary", type: "button", onclick: () => {
-            const fen = setupFen(); const m = checkFen(fen);
-            if (m) { err.textContent = m; return; }
-            C.startFen = fen; C.game = new Chess(fen); C.sel = null; setStep("play");
-          } }, "この局面から指す"),
-          h("button", { class: "btn", type: "button", onclick: () => { C.mode = null; renderCompose(); } }, "戻る")),
-        err));
+          h("button", { class: "btn", type: "button", onclick: () => { C.mode = null; renderCompose(); } }, "戻る"))));
       return;
     }
     b.draw(fenToMap(START_FEN), {});
@@ -2046,13 +2537,13 @@ function renderCompose(lastMv) {
       h("p", { class: "hint", text: "対局を最初から並べるなら初期配置から。本の局面図や詰みの問題なら、盤上に駒を置いて局面を作ります。" }),
       h("div", { class: "row" },
         h("button", { class: "btn primary", type: "button", onclick: () => { C.startFen = START_FEN; C.game = new Chess(); C.sel = null; setStep("play"); } }, "初期配置から"),
-        h("button", { class: "btn", type: "button", onclick: () => { C.mode = "setup"; C.setupMap = {}; C.tool = "K"; renderCompose(); } }, "局面を作る")),
+        h("button", { class: "btn", type: "button", onclick: () => editPosition(C.lastSetup || "") }, C.lastSetup ? "局面を作る（前に作った局面から）" : "局面を作る")),
       h("div", { class: "label", text: "FEN がわかる場合" }),
       h("div", { class: "row" }, fenIn, h("button", { class: "btn", type: "button", onclick: () => {
         const fen = normalizeFen(fenIn.value);
         const m = fen ? checkFen(fen) : "FEN の形式が正しくありません。";
         if (m) { err.textContent = m; return; }
-        C.startFen = fen; C.game = new Chess(fen); C.sel = null; setStep("play");
+        playFromSetup(fen);
       } }, "読み込む")),
       err));
     return;
@@ -2099,7 +2590,11 @@ function renderCompose(lastMv) {
     side.append(h("div", { class: "card" },
       h("h2", { class: "sec", text: "指し手を並べる" }),
       h("p", { class: "hint", text: "本の手順どおりに駒を動かしてください。間違えたら「1手戻す」。並べ終えたら記録に進みます。指し手がなくても、局面だけを保存できます。" }),
-      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: () => setStep("save") }, "記録に進む"))));
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: () => setStep("save") }, "記録に進む")),
+      h("div", { class: "label", text: "局面を作り直す" }),
+      h("div", { class: "row" },
+        h("button", { class: "btn", type: "button", onclick: () => editPosition(C.startFen) }, "開始局面を直す"),
+        h("button", { class: "btn", type: "button", disabled: !hist.length, onclick: () => editPosition(g.fen()) }, "今の局面から作る"))));
     return;
   }
 
@@ -2205,8 +2700,9 @@ document.addEventListener("keydown", e => {
   if (!replay || location.hash.replace("#", "") !== "library" && location.hash) return;
   const tag = (e.target && e.target.tagName) || "";
   if (/INPUT|TEXTAREA|SELECT/.test(tag) || $("#settings-overlay") || $("#sheet-overlay")) return;
-  if (e.key === "ArrowRight") { replay.go(replay.ply + 1); e.preventDefault(); }
-  else if (e.key === "ArrowLeft") { replay.go(replay.ply - 1); e.preventDefault(); }
+  if (replay.entry) return;
+  if (e.key === "ArrowRight") { replay.step(1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { replay.step(-1); e.preventDefault(); }
   else if (e.key === "Home") { replay.go(0); e.preventDefault(); }
   else if (e.key === "End") { replay.go(replay.fens.length - 1); e.preventDefault(); }
   else if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey) { replay.flip(); e.preventDefault(); }

@@ -483,3 +483,71 @@ body.touch .sortsel select { font-size: 1rem; padding: 7px 10px; }
   .drawer { display: flex; flex-direction: column; }
   .drawer > #folders-box[open] { flex: 1 0 auto; }       /* the folder box fills the drawer */
 }
+
+/* ---- manual entry: step labels can be pressed; side to move right under the pieces ---- */
+button.step { background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 0.85rem; cursor: pointer; padding: 6px 4px; color: var(--muted); }
+button.step[aria-current="step"] { color: var(--ink); border-bottom-color: var(--accent); }
+body.touch button.step { font-size: 0.95rem; padding: 8px 6px; }
+.siderow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; max-width: max(300px, var(--bw)); }
+.seg2 { display: inline-flex; align-items: center; gap: 6px; }
+.seg2 .lab { font-size: 0.85rem; color: var(--muted); margin-right: 2px; }
+.sidebtn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+body.touch .sidebtn { min-height: 46px; padding: 0 20px; font-size: 1.02rem; }
+.sidebtn .dot { width: 0.9em; height: 0.9em; border-radius: 50%; border: 1.5px solid var(--muted); }
+.sidebtn.w .dot { background: var(--dot-w); } .sidebtn.b .dot { background: var(--dot-b); }
+.sidebtn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.siderow .btn.primary { margin-left: auto; }
+
+/* ---- own comments under the board ---- */
+.movenote .mine { display: grid; gap: 4px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.movenote .mine:first-child { border-top: 0; padding-top: 0; }
+.movenote .mhead { font-size: 0.78rem; color: var(--accent); font-weight: 600; letter-spacing: 0.04em; }
+.movenote .mine-tools { margin: 0; }
+.movenote .mine-tools .linkish { font-size: 0.88rem; }
+body.touch .movenote .mine-tools .linkish { font-size: 1rem; padding: 6px 0; }
+.movenote .my-edit { width: 100%; font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); resize: vertical; min-height: 4.5em; }
+.moves button .my-note { margin-left: 0.3em; font-size: 0.8em; color: var(--accent); font-family: var(--f-body); }
+.moves button[aria-current="true"] .my-note { color: inherit; }
+.mclist .mcl { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.mclist .mcl button { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 4px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--ink); }
+.mclist .mcl button:hover { background: var(--bg); }
+.mclist .mcl .mv { font-family: var(--f-mono); color: var(--muted); font-size: 0.88rem; }
+.mclist .mcl .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
+body.touch .mclist .mcl button { padding: 10px 6px; }
+
+/* ---- captured pieces under the names ---- */
+.match-head .mside-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.match-head .mside-wrap.b { align-items: flex-end; }
+.caps { display: flex; align-items: center; min-height: 1.3em; font-family: var(--f-body); font-weight: 400; color: var(--ink); }
+.caps .grp { display: inline-flex; margin-right: 0.35em; }
+.caps .grp span { font-size: 1.05rem; line-height: 1.1; margin-right: -0.34em; font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", var(--f-body); }
+.caps .grp span:last-child { margin-right: 0; }
+.caps .adv { font-family: var(--f-mono); font-size: 0.85rem; color: var(--muted); margin-left: 0.2em; }
+body.touch .caps .grp span { font-size: 1.15rem; }
+.match-head .capline { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.match-head .capline .caps { margin-right: 14px; }
+
+/* ---- variations in the move list ---- */
+.moves .fill { color: var(--muted); padding: 2px 6px; }
+.moves .var { grid-column: 1 / -1; font-size: 0.82rem; color: var(--muted); background: var(--bg); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; margin: 3px 0 3px 1.2em; padding: 4px 8px; line-height: 1.9; overflow-wrap: anywhere; }
+.moves .var.d2 { margin-left: 2.6em; border-left-style: dashed; }
+.moves .var.d3 { margin-left: 4em; border-left-style: dotted; }
+.moves .var.d4, .moves .var.d5 { margin-left: 5.4em; border-left-style: dotted; }
+.moves .var button { padding: 1px 4px; color: var(--ink); }
+.moves .var button[aria-current="true"] { color: var(--accent-ink); }
+.moves .var .vno { color: var(--muted); margin-left: 4px; }
+.moves .var .vc { font-family: var(--f-body); color: var(--accent); margin: 0 4px; }
+.moves .var .vt { font-family: var(--f-body); color: var(--muted); margin: 0 4px; font-style: italic; }
+body.touch .moves .var { font-size: 0.9rem; }
+
+/* ---- the bar above the board while a variation is shown or written ---- */
+.varbar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; width: 100%; max-width: max(300px, var(--bw)); padding: 8px 12px; border: 1.5px solid var(--accent); border-radius: 10px; background: var(--panel); font-size: 0.95rem; }
+.varbar[hidden] { display: none; }
+.varbar .vb-main { display: flex; gap: 4px 10px; align-items: baseline; flex-wrap: wrap; flex: 1 1 14em; min-width: 0; }
+.varbar b { color: var(--accent); white-space: nowrap; }
+.varbar .vb-txt { font-family: var(--f-mono); font-size: 0.88rem; overflow-wrap: anywhere; }
+.varbar .vb-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.varbar .promo .btn img { width: 28px; height: 28px; }
+.varbar.entering { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.var-entry .navbar, .var-entry .moves { opacity: 0.45; pointer-events: none; }
+.movenote .add-var { margin-left: 18px; }

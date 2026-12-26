@@ -52,7 +52,7 @@ with sync_playwright() as p:
         open_game(pg, wide, "エバーグリーン")
         gid = game_id(pg, "Adolf Anderssen")
         go_to(pg, 3)   # 2. Nf3
-        btn = pg.locator(".movenote .mine-tools .linkish")
+        btn = pg.locator(".movenote .mine-tools .linkish").first
         check(f"{tag}: a write button under the board", btn.is_visible() and "Nf3" in btn.inner_text(), btn.inner_text() if btn.count() else "")
         btn.click(); pg.wait_for_timeout(200)
         ta = pg.locator(".movenote .my-edit")
@@ -66,7 +66,7 @@ with sync_playwright() as p:
         check(f"{tag}: listed beside the game", lst.is_visible() and "Nf3" in lst.inner_text() and "中央を取る" in lst.inner_text(), lst.inner_text().replace("\n", " / ") if lst.count() else "")
         # starting position
         go_to(pg, 0)
-        pg.locator(".movenote .mine-tools .linkish").click(); pg.wait_for_timeout(200)
+        pg.locator(".movenote .mine-tools .linkish").first.click(); pg.wait_for_timeout(200)
         pg.locator(".movenote .my-edit").fill("エバーグリーンの一局"); pg.locator(".movenote .btn.primary").click(); pg.wait_for_timeout(600)
         mc = pg.evaluate("id => MEM.get('games/' + id).v.mc", gid)
         check(f"{tag}: a comment on the starting position", mc.get("0") == "エバーグリーンの一局", mc)
@@ -80,11 +80,11 @@ with sync_playwright() as p:
         pg.locator(".mclist button", has_text="エバーグリーンの一局").click(); pg.wait_for_timeout(300)
         check(f"{tag}: the list jumps to the move", ply(pg).startswith("0 /"), ply(pg))
         # PGN with comments
-        out = pg.evaluate("id => { const t = pgnWithComments(D.pgn, S.games.get(id).mc); const p = parseGame(t); return [t, p.ok, p.verbose.length, parseGame(D.pgn).verbose.length]; }", gid)
+        out = pg.evaluate("id => { const t = replay.exportPgn(D.pgn); const p = parseGame(t); return [t, p.ok, p.verbose.length, parseGame(D.pgn).verbose.length]; }", gid)
         check(f"{tag}: the copied PGN carries the comments", "{エバーグリーンの一局}" in out[0] and f"Nf3 {{中央を取る（{tag}）}}" in out[0] and out[1] and out[2] == out[3], out[0][-200:].replace("\n", " "))
         # rewrite to empty removes it
         go_to(pg, 3)
-        pg.locator(".movenote .mine-tools .linkish").click(); pg.wait_for_timeout(200)
+        pg.locator(".movenote .mine-tools .linkish").first.click(); pg.wait_for_timeout(200)
         pg.locator(".movenote .my-edit").fill(""); pg.locator(".movenote .btn.primary").click(); pg.wait_for_timeout(600)
         mc = pg.evaluate("id => MEM.get('games/' + id).v.mc", gid)
         check(f"{tag}: emptying the box removes the comment", "3" not in mc and pg.locator(".moves [data-ply='3'] .my-note").count() == 0, mc)

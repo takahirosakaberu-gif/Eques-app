@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v11.css">
+<link rel="stylesheet" href="./style-v12.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 11, "previous": 10, "history": [
+<script type="application/json" id="eques-versions">{"current": 12, "previous": 11, "history": [
+  {"v": 12, "date": "2026-12-26", "note": "変化手順（枝分かれ）を入れて見られるようにし、盤の上の名前の下に取った駒と駒得（+3 など）を出すようにした"},
   {"v": 11, "date": "2026-12-26", "note": "1手ごとに自分のコメントを書けるようにした（盤の下の欄で書き、自動で保存。指し手一覧に印、棋譜の情報欄にコメントの一覧）。手入力で、作った局面へ戻って直せるようにし（上の「1 開始局面」を押すか「局面を作り直す」）、白番・黒番を盤のすぐ下で選べるようにした"},
   {"v": 10, "date": "2026-12-19", "note": "フォルダの中の並び順を選べるようにした（対局日が新しい順を基本に、古い順・追加順・対局者名・手数など）。上端のぼかしが戻ったのを直した（フォルダ一覧の引き出しを上の帯の下から出すようにした）。フォルダの枠を大きくした。chess.com などの注記（!・?・??・!?・?! などの記号とコメント）を指し手の横と盤の上に表示するようにした"},
   {"v": 9, "date": "2026-12-19", "note": "フォルダ一覧を引き出し式に（iPad は左端からスワイプ、PC は左上の ☰ で出し入れ）。フォルダの追加を箱の右上の ＋ だけにし、作る場所を選べるようにした。絞り込みと並び順を隠し、「表示中の局をまとめて」を消し、検索窓の案内文を消した"},
@@ -34,7 +35,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 10) location.replace("./index-prev.html");
+    if (want && want === 11) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -175,6 +176,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v11.js"></script>
+<script src="./app-v12.js"></script>
 </body>
 </html>
