@@ -33,6 +33,18 @@ def connect(pg):
     if pg.locator("#mig-file").count():
         pg.set_input_files("#mig-file", str(MIG)); pg.wait_for_timeout(2500); pg.click("#mig-done"); pg.wait_for_timeout(800)
 
+def detail_move(pg, tag, dest, want):
+    """the 移す button and the tag box beside an open game (they did nothing before 第13版)"""
+    gid = pg.evaluate("() => { for (const [id, g] of S.games) if ((g.title || '').includes('サーベドラ')) return id; }")
+    pg.evaluate("id => selectGame(id)", gid); pg.wait_for_timeout(900)
+    pg.locator("#d-folder").scroll_into_view_if_needed(); pg.locator("#d-folder").click(); pg.wait_for_timeout(400)
+    check(f"{tag}: 移す beside the game opens the folder list", pg.locator(".picker").is_visible())
+    pg.locator(".picker .prow", has_text=dest).first.click(); pg.locator(".sheet .btn.primary", has_text="ここへ移す").click(); pg.wait_for_timeout(800)
+    got = pg.evaluate("id => MEM.get('games/' + id).v.folder", gid)
+    check(f"{tag}: the game moves to the folder chosen", got == want(pg) and dest.split("（")[0] in pg.locator("#detail .where").inner_text(), (got, pg.locator("#detail .where").inner_text()))
+    pg.fill("#tag-add", "移動の試し" + tag); pg.press("#tag-add", "Enter"); pg.wait_for_timeout(700)
+    check(f"{tag}: a tag added beside the game is saved", "移動の試し" + tag in (pg.evaluate("id => MEM.get('games/' + id).v.tags", gid) or []))
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     # ---------------- iPad, portrait ----------------
@@ -89,6 +101,7 @@ with sync_playwright() as p:
     pg.screenshot(path=str(SHOTS / "14-drawer-over-game.png"))
     pg.locator("#ftree .frow", has_text="見本").click(); pg.wait_for_timeout(600)
     check("choosing a folder closes the drawer and shows its list", not drawer_open(pg) and not pg.evaluate("document.getElementById('lib').classList.contains('has-sel')") and "見本" in pg.locator("#crumbs").inner_text(), pg.locator("#crumbs").inner_text())
+    detail_move(pg, "縦", "子フォルダ", lambda pg: [k for k, f in pg.evaluate("Array.from(S.folders.entries())") if f["name"] == "子フォルダ"][0])
     c.close()
 
     # ---------------- wide screen (iPad landscape / PC) ----------------
@@ -109,6 +122,7 @@ with sync_playwright() as p:
     check("wide: swipe from the edge shows it again", pg.locator(".side").is_visible())
     pg.click("#menu-btn"); pg.wait_for_timeout(300); pg.click("#menu-btn"); pg.wait_for_timeout(300)
     check("wide: ☰ shows it again", pg.locator(".side").is_visible())
+    detail_move(pg, "横", "未分類", lambda pg: "")
     c.close()
     print("errors:", errors)
     b.close()
