@@ -551,3 +551,21 @@ body.touch .moves .var { font-size: 0.9rem; }
 .varbar.entering { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .var-entry .navbar, .var-entry .moves { opacity: 0.45; pointer-events: none; }
 .movenote .add-var { margin-left: 18px; }
+
+/* ---- one button on the right of the masthead: backup state, and the way into the settings ---- */
+.sync-chip .gear { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); color: var(--ink); font-size: 1rem; }
+.settings-open { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 14px; }
+.settings-open .gi { font-size: 1.5rem; }
+.settings-open b { display: block; font-size: 1.05rem; }
+.settings-open small { display: block; color: var(--muted); font-size: 0.82rem; margin-top: 2px; }
+
+/* ---- back to one level up from inside a folder ---- */
+.back-folder { align-self: flex-start; justify-self: start; width: auto; margin: 0 0 10px; }
+
+/* ---- a compact head over the board, so the board can stay large: one line per name, date and event in one line ---- */
+.match-head .mside .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.match-head .mside-wrap .mside { max-width: 100%; }
+.match-head .row2 { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+.match-head .row2 > span:first-child { display: none; }
+.match-head .row2 .sub { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch .match-head .fav-btn { padding: 4px 12px; font-size: 0.9rem; }

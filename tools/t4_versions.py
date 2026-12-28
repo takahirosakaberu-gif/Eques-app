@@ -27,7 +27,7 @@ def reopen(pg):
     pg.reload(); pg.wait_for_timeout(1500)   # browser notices the new sw.js
     pg.reload(); pg.wait_for_timeout(1500)   # the "next time the app is opened"
 def settings_text(pg):
-    pg.click("#settings-btn"); pg.wait_for_timeout(300)
+    pg.click("#sync-chip"); pg.wait_for_timeout(300); pg.click("#settings-btn"); pg.wait_for_timeout(300)
     pg.locator("#version-sec details summary").click(); pg.wait_for_timeout(200)
     t = pg.locator("#version-sec").inner_text()
     return t

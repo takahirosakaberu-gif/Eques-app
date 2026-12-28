@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v13.css">
+<link rel="stylesheet" href="./style-v14.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 13, "previous": 12, "history": [
+<script type="application/json" id="eques-versions">{"current": 14, "previous": 13, "history": [
+  {"v": 14, "date": "2026-12-28", "note": "盤の大きさを画面の高さに合わせ、進めるボタンが下に見切れないようにした。設定はバックアップの画面から開くようにした。フォルダの中から一つ上へ戻るボタンを付けた"},
   {"v": 13, "date": "2026-12-28", "note": "棋譜の右側（下側）の「移す」でフォルダへ移せなかったのを直した。同じ欄でタグを足せなかったのも直した"},
   {"v": 12, "date": "2026-12-26", "note": "変化手順（枝分かれ）を入れて見られるようにし、盤の上の名前の下に取った駒と駒得（+3 など）を出すようにした"},
   {"v": 11, "date": "2026-12-26", "note": "1手ごとに自分のコメントを書けるようにした（盤の下の欄で書き、自動で保存。指し手一覧に印、棋譜の情報欄にコメントの一覧）。手入力で、作った局面へ戻って直せるようにし（上の「1 開始局面」を押すか「局面を作り直す」）、白番・黒番を盤のすぐ下で選べるようにした"},
@@ -36,7 +37,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 12) location.replace("./index-prev.html");
+    if (want && want === 13) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -55,7 +56,6 @@
       <a href="#compose" data-view="compose">手入力</a>
     </nav>
     <button class="btn sync-chip" type="button" id="sync-chip" aria-haspopup="dialog">…</button>
-    <button class="btn" type="button" id="settings-btn" aria-haspopup="dialog">⚙ 設定</button>
   </div>
 </header>
 
@@ -177,6 +177,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v13.js"></script>
+<script src="./app-v14.js"></script>
 </body>
 </html>

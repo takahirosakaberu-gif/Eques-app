@@ -64,6 +64,7 @@ python3 tools/t6_folders.py   # フォルダの引き出し（iPad は左端ス�
 python3 tools/t7_sort_notes.py # 並び順（対局日）・chess.com などの注記（!・?・コメント）・上端に貼り付く物がないこと
 python3 tools/t8_comments_compose.py # 1手ごとの自分のコメント・手入力で作った局面へ戻る・手番を選ぶ
 python3 tools/t9_variations_caps.py  # 変化手順（入れる・枝の中の枝・消す・PGN の変化）と取った駒の表示
+python3 tools/t10_layout.py       # 長い名前でも進むボタンが画面内・設定はバックアップから・フォルダの「戻る」
 ```
 
 `tools/sample-migration.json` は試験用の見本データで、持ち主の棋譜ではありません。

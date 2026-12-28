@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 12;
+const APP_VERSION = 14;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -1710,6 +1710,14 @@ function renderCrumbs(count) {
     });
   }
   const homeCards = cardMode() && S.folder === "all" && !S.cardAll && !activeFilterCount();
+  // inside a folder: a plain "back" button to one level up, like "← 一覧へ戻る" beside a game
+  // (on wide screens only while the folder column is hidden, since the column does the same)
+  if (!homeCards && (cardMode() || LOCAL.side === false) && !(S.folder === "all" && !cardMode())) {
+    let up = "all";
+    if (!isVirtual(S.folder) && S.folders.has(S.folder)) { const pa = effParent(S.folders.get(S.folder)); if (pa && S.folders.has(pa)) up = pa; }
+    const label = up === "all" ? (cardMode() ? "← フォルダ一覧へ戻る" : "← すべての棋譜へ戻る") : `← 「${S.folders.get(up).name || "無題"}」へ戻る`;
+    box.prepend(h("button", { class: "btn back-folder", type: "button", onclick: () => selectFolder(up) }, label));
+  }
   const meta = h("div", { class: "meta" }, h("span", { text: homeCards ? `フォルダ ${folderChildren("").length}・棋譜 ${S.games.size.toLocaleString()} 局` : `${count.toLocaleString()} 局を表示` + (activeFilterCount() ? "（絞り込み中）" : "") }));
   // the sort control lives in this row; it is kept in SORTSEL because the row is rebuilt each time
   SORTSEL.hidden = homeCards || count <= 1;
@@ -1998,8 +2006,29 @@ function buildDetailShell(host) {
   grid.append(bcol, info);
   host.append(grid);
   D.built = true;
+  if (window.ResizeObserver) { const ro = new ResizeObserver(queueFit); ro.observe(D.head); ro.observe(replay.varBar); ro.observe(host); }
 }
 
+/* Fit the board to the height of the screen: the board shrinks until the move buttons under it are on screen
+   (long player names, the captured pieces, a larger text size or the variation bar can push them down). */
+function fitBoard() {
+  const col = replay && replay.host;
+  if (!col || !col.isConnected) return;
+  const nav = col.querySelector(".navbar");
+  if (!nav || !nav.offsetParent) return;
+  col.style.removeProperty("--bw");
+  for (let k = 0; k < 4; k++) {
+    const w = replay.wrap.getBoundingClientRect().width;
+    const over = nav.getBoundingClientRect().bottom + window.scrollY - (window.innerHeight - 10);
+    if (over <= 1) break;
+    col.style.setProperty("--bw", Math.max(260, Math.floor(w - over)) + "px");
+  }
+}
+let fitQueued = false;
+function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBoard(); }); }
+window.addEventListener("resize", queueFit);
+window.addEventListener("orientationchange", () => setTimeout(fitBoard, 300));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueFit);
 function renderDetail() {
   const host = $("#detail");
   $("#lib").classList.toggle("has-sel", !!S.selId);
@@ -2009,11 +2038,16 @@ function renderDetail() {
     return;
   }
   if (!D.built) buildDetailShell(host);
-  const g = S.games.get(S.selId);
-  if (!g) return;
+  // the stored record has no id of its own; the buttons below (移す, tags) need it
+  const raw = S.games.get(S.selId);
+  if (!raw) return;
+  const g = Object.assign({ id: S.selId }, raw);
   if (D.id !== S.selId) {
-    D.id = S.selId; D.noteDirty = false; D.pgn = null; rememberOpen(S.selId);
+    D.id = S.selId; D.noteDirty = false; D.pgn = null; D.missing = null; rememberOpen(S.selId);
     D.note.value = g.note || ""; D.noteSave.disabled = true;
+    loadGameBoard(S.selId);
+  } else if (D.missing === D.id && !D.loading) {
+    // the game was opened before its moves had arrived from GitHub: try again now that something changed
     loadGameBoard(S.selId);
   }
   if (document.activeElement !== D.title) D.title.value = g.title || "";
@@ -2053,7 +2087,7 @@ function renderMatchHead(g, id) {
     } else {
       const side = (name, c) => h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") },
         h("span", { class: "side-dot " + c, title: c === "w" ? "白" : "黒" }), h("span", { class: "sr", text: c === "w" ? "白：" : "黒：" }),
-        name ? h("span", { class: "nm", text: name }) : h("span", { class: "unk", text: "不明" })), D.capBox[c]);
+        name ? h("span", { class: "nm", text: name, title: name }) : h("span", { class: "unk", text: "不明" })), D.capBox[c]);
       const r = g.result && g.result !== "*" ? resultLabel(g.result) : "–";
       box.append(side(g.white, "w"), h("span", { class: "res", title: "結果", text: r }), side(g.black, "b"));
     }
@@ -2116,12 +2150,13 @@ S.resumeId = RESUME.open;                                     // reopened once t
 
 async function loadGameBoard(id) {
   D.status.textContent = "棋譜を開いています…";
+  D.loading = id; if (D.missing === id) D.missing = null;
   try {
     let parsed = S.parsedCache.get(id), pgn = null;
     if (!parsed) {
       const snap = await withRetry(() => S.db.doc("pgns/" + id).get());
       if (S.selId !== id) return;
-      if (!snap.exists) { D.status.textContent = "棋譜本体が見つかりません。"; return; }
+      if (!snap.exists) { D.status.textContent = "棋譜本体が見つかりません。"; D.missing = id; return; }
       pgn = String(snap.data().pgn || "");
       parsed = parseGame(pgn);
       if (!parsed.ok) { D.status.textContent = "棋譜を解釈できませんでした：" + parsed.error; return; }
@@ -2138,7 +2173,7 @@ async function loadGameBoard(id) {
     D.status.textContent = COARSE ? (LOCAL.touchNav ? "盤の右半分を軽く叩くと進み、左半分で戻ります。左右のスワイプでも動かせます。" : "") : "← → キーやマウスホイールでも一手ずつ動かせます。F キーで盤を反転します。";
   } catch (e) {
     if (S.selId === id) D.status.textContent = "棋譜を読み込めませんでした。通信状況を確かめてください。";
-  }
+  } finally { if (D.loading === id) D.loading = null; }
 }
 
 function selectGame(id, silent) {
@@ -2709,7 +2744,7 @@ document.addEventListener("keydown", e => {
   else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey && !e.altKey && S.selId && S.games.has(S.selId)) { setFav(S.selId, !S.games.get(S.selId).fav); e.preventDefault(); }
 });
 window.addEventListener("hashchange", route);
-$("#settings-btn").addEventListener("click", openSettings);
+/* settings open from the backup button (the masthead keeps only one button on the right) */
 let renderPending = 0;
 function scheduleRender() { if (renderPending) return; renderPending = requestAnimationFrame(() => { renderPending = 0; const v = (location.hash || "#library").slice(1); if (v === "library" || v === "") renderLibrary(); else { renderCount(); renderTagList(); } }); }
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => scheduleRender());
@@ -2823,7 +2858,7 @@ function versionSection() {
   }
   return sec;
 }
-function closeSettings() { const o = $("#settings-overlay"); if (o) o.remove(); const b = $("#settings-btn"); if (b) b.focus(); }
+function closeSettings() { const o = $("#settings-overlay"); if (o) o.remove(); const b = $("#sync-chip"); if (b) b.focus(); }
 function openSettings() {
   if ($("#settings-overlay")) { closeSettings(); return; }
   const sel = (id, value, opts, onchange) => { const el = h("select", { id }); for (const [v, t] of opts) el.append(h("option", { value: String(v), text: t })); el.value = String(value); el.addEventListener("change", () => onchange(el.value)); return el; };
@@ -2928,8 +2963,8 @@ function renderSyncChip() {
   }
   b.className = "btn sync-chip " + cls;
   b.textContent = "";
-  b.append(h("span", { class: "dot", "aria-hidden": "true" }), h("span", { text }));
-  b.setAttribute("aria-label", "バックアップの状態：" + text);
+  b.append(h("span", { class: "dot", "aria-hidden": "true" }), h("span", { text }), h("span", { class: "gear", "aria-hidden": "true", text: "⚙" }));
+  b.setAttribute("aria-label", "バックアップと設定（状態：" + text + "）");
 }
 function openSyncSheet() {
   const c = Sync.conn || loadConn() || {};
@@ -2948,7 +2983,10 @@ function openSyncSheet() {
     now.disabled = false;
     msg.textContent = SYNC.state === "ok" ? "バックアップしました（" + fmtTime(SYNC.lastOk) + "）。" : (SYNC.error || "送れませんでした。");
   } }, "今すぐバックアップ");
-  openSheet("バックアップ", h("div", { class: "sheet-body" },
+  openSheet("バックアップと設定", h("div", { class: "sheet-body" },
+    h("button", { class: "btn settings-open", type: "button", id: "settings-btn", onclick: () => { closeSheet(); openSettings(); } },
+      h("span", { class: "gi", "aria-hidden": "true", text: "⚙" }), h("span", null, h("b", { text: "設定" }), h("small", { text: "盤の色・駒・文字の大きさ・アプリの版（一つ前に戻す）など" }))),
+    h("div", { class: "label", text: "バックアップ" }),
     h("dl", { class: "facts" },
       h("dt", { text: "状態" }), h("dd", { class: SYNC.state === "auth" || SYNC.state === "error" ? "bad-text" : "", text: stateText }),
       h("dt", { text: "最後の保存" }), h("dd", { text: SYNC.lastOk ? new Date(SYNC.lastOk).toLocaleString("ja-JP") : "まだありません" }),

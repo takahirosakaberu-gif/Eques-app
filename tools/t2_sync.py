@@ -176,7 +176,7 @@ with sync_playwright() as p:
     repo.token = "github_pat_NEW"
     ipad.evaluate("id => S.db.doc('games/' + id).update({ note: 'after expiry', updatedAt: Date.now() })", target)
     ipad.evaluate("Sync.flushNow()"); ipad.wait_for_timeout(800)
-    check("expired token is visible", ipad.locator("#sync-chip").inner_text().strip() == "鍵を確認", ipad.locator("#sync-chip").inner_text())
+    check("expired token is visible", ipad.locator("#sync-chip").inner_text().replace("⚙", "").strip() == "鍵を確認", ipad.locator("#sync-chip").inner_text())
     ipad.click("#sync-chip"); ipad.wait_for_timeout(300); ipad.screenshot(path=str(SHOTS / "5-token.png")); ipad.click("text=閉じる")
     repo.token = "github_pat_TEST"
     print("errors:", errors)
