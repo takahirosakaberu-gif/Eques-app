@@ -569,3 +569,32 @@ body.touch .moves .var { font-size: 0.9rem; }
 .match-head .row2 > span:first-child { display: none; }
 .match-head .row2 .sub { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.touch .match-head .fav-btn { padding: 4px 12px; font-size: 0.9rem; }
+
+/* ---- the row of captured pieces keeps its height from the start, so the board does not move when the first piece is taken ---- */
+.caps { height: 1.5rem; min-height: 0; line-height: 1; overflow: visible; }
+body.touch .caps { height: 1.6rem; }
+.caps .grp span { line-height: 1; }
+.caps .adv { line-height: 1; }
+.match-head .capline { min-height: 1.6rem; }
+.favrow { margin: 4px 0 2px; }
+
+/* ---- theme colours (settings → 見た目 → テーマの色); 深緑 is the default above ---- */
+:root[data-accent="navy"] { --bg: #eceff3; --panel: #f8f9fb; --ink: #1a2130; --muted: #5a6475; --line: #d3d9e2; --accent: #1f3d6b; --accent-ink: #ffffff; --accent-soft: #dde5f1; --folder-alt: #e5e8ee; }
+@media (prefers-color-scheme: dark) { :root[data-accent="navy"]:not([data-theme="light"]) { --bg: #10141b; --panel: #171d27; --ink: #e2e7ef; --muted: #97a1b2; --line: #2a3342; --accent: #8fb0e3; --accent-ink: #0c111a; --accent-soft: #1e2a3d; --folder-alt: #1f2530; --paper: #1b212b; } }
+:root[data-accent="navy"][data-theme="dark"] { --bg: #10141b; --panel: #171d27; --ink: #e2e7ef; --muted: #97a1b2; --line: #2a3342; --accent: #8fb0e3; --accent-ink: #0c111a; --accent-soft: #1e2a3d; --folder-alt: #1f2530; --paper: #1b212b; }
+:root[data-accent="burgundy"] { --bg: #f1edec; --panel: #faf8f7; --ink: #261b1c; --muted: #6c5c5d; --line: #ddd3d2; --accent: #7a2433; --accent-ink: #ffffff; --accent-soft: #f0dfe1; --folder-alt: #ebe6e4; }
+@media (prefers-color-scheme: dark) { :root[data-accent="burgundy"]:not([data-theme="light"]) { --bg: #171112; --panel: #201819; --ink: #ece2e3; --muted: #ab9a9b; --line: #3a2c2e; --accent: #e09aa5; --accent-ink: #1a0f11; --accent-soft: #3a2226; --folder-alt: #2a2223; --paper: #241c1d; } }
+:root[data-accent="burgundy"][data-theme="dark"] { --bg: #171112; --panel: #201819; --ink: #ece2e3; --muted: #ab9a9b; --line: #3a2c2e; --accent: #e09aa5; --accent-ink: #1a0f11; --accent-soft: #3a2226; --folder-alt: #2a2223; --paper: #241c1d; }
+:root[data-accent="brown"] { --bg: #f0ede8; --panel: #faf8f4; --ink: #241e17; --muted: #6a5f52; --line: #dcd4c8; --accent: #6b4524; --accent-ink: #ffffff; --accent-soft: #eee2d3; --folder-alt: #e9e4dc; }
+@media (prefers-color-scheme: dark) { :root[data-accent="brown"]:not([data-theme="light"]) { --bg: #15120e; --panel: #1e1a15; --ink: #ebe4da; --muted: #a89c8c; --line: #362f27; --accent: #d3a777; --accent-ink: #17110a; --accent-soft: #352a1d; --folder-alt: #27221c; --paper: #221d17; } }
+:root[data-accent="brown"][data-theme="dark"] { --bg: #15120e; --panel: #1e1a15; --ink: #ebe4da; --muted: #a89c8c; --line: #362f27; --accent: #d3a777; --accent-ink: #17110a; --accent-soft: #352a1d; --folder-alt: #27221c; --paper: #221d17; }
+:root[data-accent="charcoal"] { --bg: #eeeeee; --panel: #f9f9f8; --ink: #1c1c1c; --muted: #616161; --line: #d6d6d4; --accent: #2f3338; --accent-ink: #ffffff; --accent-soft: #e3e4e6; --folder-alt: #e7e7e5; }
+@media (prefers-color-scheme: dark) { :root[data-accent="charcoal"]:not([data-theme="light"]) { --bg: #121212; --panel: #1a1a1a; --ink: #e6e6e6; --muted: #a0a0a0; --line: #303030; --accent: #cfd3d8; --accent-ink: #121212; --accent-soft: #2a2c2f; --folder-alt: #232323; --paper: #1e1e1e; } }
+:root[data-accent="charcoal"][data-theme="dark"] { --bg: #121212; --panel: #1a1a1a; --ink: #e6e6e6; --muted: #a0a0a0; --line: #303030; --accent: #cfd3d8; --accent-ink: #121212; --accent-soft: #2a2c2f; --folder-alt: #232323; --paper: #1e1e1e; }
+.accents .acc { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, var(--a-l) 50%, var(--a-d) 50%); border: 1px solid var(--line); display: inline-block; }
+
+/* ---- names: the mark on the side of the result; the line keeps its height when a long name is made smaller ---- */
+.match-head .mside { min-height: 1.35em; }
+.match-head .mside .nm { line-height: 1.35; }
+.match-head .mside.w .side-dot { margin-left: 0.35em; margin-right: 0; }
+.match-head .mside.b .side-dot { margin-right: 0.35em; margin-left: 0; }

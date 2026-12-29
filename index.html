@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v15.css">
+<link rel="stylesheet" href="./style-v16.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 15, "previous": 14, "history": [
+<script type="application/json" id="eques-versions">{"current": 16, "previous": 15, "history": [
+  {"v": 16, "date": "2026-12-29", "note": "名前の横の白黒の印を結果の側に寄せ、長い名前は文字を縮めて全部見せるようにした（試し・設定で切れる）。テーマの色を選べるようにした。設定から自動再生の名残を消した"},
   {"v": 15, "date": "2026-12-29", "note": "盤の上から対局日・大会と Favorite ボタンを外し（Favorite は情報欄へ）、取った駒の行の高さを最初から取って盤がずれないようにした"},
   {"v": 14, "date": "2026-12-28", "note": "盤の大きさを画面の高さに合わせ、進めるボタンが下に見切れないようにした。設定はバックアップの画面から開くようにした。フォルダの中から一つ上へ戻るボタンを付けた"},
   {"v": 13, "date": "2026-12-28", "note": "棋譜の右側（下側）の「移す」でフォルダへ移せなかったのを直した。同じ欄でタグを足せなかったのも直した"},
@@ -38,7 +39,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 14) location.replace("./index-prev.html");
+    if (want && want === 15) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -178,6 +179,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v15.js"></script>
+<script src="./app-v16.js"></script>
 </body>
 </html>

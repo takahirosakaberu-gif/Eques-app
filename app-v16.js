@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 14;
+const APP_VERSION = 16;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -649,7 +649,15 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
-const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me" };
+const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green", fitNames: true };
+// theme colours: [key, name, light accent, light panel, dark accent, dark panel]; the panels go to the status bar (theme-color)
+const ACCENTS = [
+  ["green", "深緑", "#1e5a43", "#f8faf7", "#79c3a0", "#18211d"],
+  ["navy", "紺", "#1f3d6b", "#f8f9fb", "#8fb0e3", "#171d27"],
+  ["burgundy", "えんじ", "#7a2433", "#faf8f7", "#e09aa5", "#201819"],
+  ["brown", "焦げ茶", "#6b4524", "#faf8f4", "#d3a777", "#1e1a15"],
+  ["charcoal", "墨", "#2f3338", "#f9f9f8", "#cfd3d8", "#1a1a1a"],
+];
 let SET = { ...SET_DEFAULT };
 try { const c = JSON.parse(localStorage.getItem("kifu-settings") || "null"); if (c) SET = { ...SET_DEFAULT, ...c }; } catch (e) { /* defaults */ }
 const PIECE_SETS = [
@@ -683,7 +691,12 @@ function applySettings() {
   const b = document.body;
   b.dataset.bsize = SET.bsize; b.dataset.board = SET.board;
   b.dataset.coords = SET.coords ? "on" : "off"; b.dataset.anim = SET.anim ? "on" : "off";
+  const ac = ACCENTS.find(a => a[0] === SET.accent) || ACCENTS[0];
+  document.documentElement.dataset.accent = ac[0];
+  // the status bar takes the masthead's colour (see the masthead in the CSS), so it follows the theme
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", /dark/.test(m.getAttribute("media") || "") ? ac[5] : ac[3]);
   redrawBoards();
+  if (typeof fitNames === "function") try { fitNames(); } catch (e) { /* not ready */ }
 }
 const COARSE = !!(window.matchMedia && (window.matchMedia("(any-pointer: coarse)").matches || window.matchMedia("(hover: none)").matches)) || (navigator.maxTouchPoints || 0) > 1;
 const LOCAL_DEFAULT = { text: COARSE ? "large" : "standard", touchNav: true, view: "cards" };
@@ -1992,8 +2005,10 @@ function buildDetailShell(host) {
   D.noteSave = h("button", { class: "btn", type: "button", disabled: true, onclick: () => saveField("note", D.note.value).then(ok => { if (ok) { D.noteDirty = false; D.noteSave.disabled = true; } }) }, "メモを保存");
   D.note.addEventListener("input", () => { D.noteDirty = true; D.noteSave.disabled = !S.canWrite; });
   D.del = h("button", { class: "btn danger", type: "button", onclick: () => armDelete() }, "削除");
+  D.favBtn = h("button", { class: "fav-btn", type: "button", onclick: () => { const cur = S.games.get(S.selId); if (cur) setFav(S.selId, !cur.fav); } },
+    h("span", { class: "st", "aria-hidden": "true" }), FAV_NAME);
   info.append(
-    h("div", { class: "card" }, D.title, D.facts, D.folderBox = h("div", { class: "row" })),
+    h("div", { class: "card" }, D.title, D.facts, h("div", { class: "row favrow" }, D.favBtn), D.folderBox = h("div", { class: "row" })),
     h("div", { class: "card" }, h("div", { class: "label", text: "タグ" }), D.tagbox),
     h("div", { class: "card" }, h("div", { class: "label", text: "メモ" }), D.note, h("div", { class: "row" }, D.noteSave)),
     D.mcBox = h("div", { class: "card mclist", hidden: true }),
@@ -2022,7 +2037,25 @@ function fitBoard() {
     const over = nav.getBoundingClientRect().bottom + window.scrollY - (window.innerHeight - 10);
     if (over <= 1) break;
     col.style.setProperty("--bw", Math.max(260, Math.floor(w - over)) + "px");
+    fitNames();
   }
+  fitNames();
+}
+// Long names: make the letters smaller until the whole name fits on its line (a trial; it can be turned off in the settings)
+// (both names get the same size, so that the two sides look alike)
+function fitNames() {
+  if (!D.head) return;
+  const nms = [...D.head.querySelectorAll(".mside .nm")];
+  for (const nm of nms) nm.style.fontSize = "";
+  if (SET.fitNames === false || !nms.length) return;
+  let size = Infinity;
+  for (const nm of nms) {
+    const full = nm.scrollWidth, room = nm.clientWidth;
+    if (!room || full <= room + 0.5) continue;
+    const base = parseFloat(getComputedStyle(nm).fontSize) || 18;
+    size = Math.min(size, Math.max(base * 0.55, Math.floor(base * room / full * 0.98 * 10) / 10));
+  }
+  if (size !== Infinity) for (const nm of nms) nm.style.fontSize = size + "px";
 }
 let fitQueued = false;
 function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBoard(); }); }
@@ -2075,8 +2108,9 @@ function renderDetail() {
 
 function renderMatchHead(g, id) {
   const box = D.head; if (!box) return;
-  const sub = [g.date, g.event].filter(Boolean).join(" ・ ");
-  const sig = JSON.stringify([id, g.white, g.black, g.result, g.title, sub, isMine(g.white), isMine(g.black)]);
+  // only the players, the result and the captured pieces over the board; the date, the event and the Favorite
+  // button are in the facts beside / under it
+  const sig = JSON.stringify([id, g.white, g.black, g.result, g.title, isMine(g.white), isMine(g.black)]);
   if (D.headSig !== sig) {
     D.headSig = sig;
     box.textContent = "";
@@ -2085,19 +2119,19 @@ function renderMatchHead(g, id) {
       box.append(h("div", { class: "one", text: g.title || "無題の棋譜" }),
         h("div", { class: "capline" }, h("span", { class: "side-dot w", title: "白" }), D.capBox.w, h("span", { class: "side-dot b", title: "黒" }), D.capBox.b));
     } else {
-      const side = (name, c) => h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") },
-        h("span", { class: "side-dot " + c, title: c === "w" ? "白" : "黒" }), h("span", { class: "sr", text: c === "w" ? "白：" : "黒：" }),
-        name ? h("span", { class: "nm", text: name, title: name }) : h("span", { class: "unk", text: "不明" })), D.capBox[c]);
+      // the white / black mark sits on the side of the result: after White's name, before Black's
+      const side = (name, c) => {
+        const dot = h("span", { class: "side-dot " + c, title: c === "w" ? "白" : "黒" });
+        const nm = name ? h("span", { class: "nm", text: name, title: name }) : h("span", { class: "unk", text: "不明" });
+        const sr = h("span", { class: "sr", text: c === "w" ? "白：" : "黒：" });
+        return h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") }, ...(c === "w" ? [sr, nm, dot] : [dot, sr, nm])), D.capBox[c]);
+      };
       const r = g.result && g.result !== "*" ? resultLabel(g.result) : "–";
       box.append(side(g.white, "w"), h("span", { class: "res", title: "結果", text: r }), side(g.black, "b"));
     }
     renderCaps();
-    if (!D.favBtn) {
-      D.favBtn = h("button", { class: "fav-btn", type: "button", onclick: () => { const cur = S.games.get(S.selId); if (cur) setFav(S.selId, !cur.fav); } },
-        h("span", { class: "st", "aria-hidden": "true" }), FAV_NAME);
-    }
-    box.append(h("div", { class: "row2" }, h("span"), h("div", { class: "sub", text: sub }), h("div", { class: "favbox" }, D.favBtn)));
   }
+  fitNames();
   const on = !!g.fav, b = D.favBtn;
   b.hidden = !(S.canWrite && S.db) && !on;
   b.disabled = !(S.canWrite && S.db);
@@ -2905,6 +2939,14 @@ function openSettings() {
 
   const dlg = h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "set-title" },
     h("header", null, h("h2", { id: "set-title", text: "設定" }), h("button", { class: "btn", type: "button", onclick: closeSettings }, "閉じる")),
+    h("section", null, h("h3", { text: "見た目" }),
+      setrow("テーマの色", (() => {
+        const box = h("div", { class: "swatches accents", role: "group", "aria-label": "テーマの色" });
+        const draw = () => { box.textContent = ""; for (const [k, label, la, , da] of ACCENTS) {
+          const dot = h("span", { class: "acc" }); dot.style.setProperty("--a-l", la); dot.style.setProperty("--a-d", da);
+          box.append(h("button", { class: "swatch", type: "button", "aria-pressed": (SET.accent || "green") === k ? "true" : "false", onclick: () => { saveSettings({ accent: k }); draw(); } }, dot, label)); } };
+        draw(); return box; })()),
+      setrow("長い名前", check("set-fitnames", SET.fitNames !== false, "盤の上の名前が長いときは文字を小さくして全部見せる（試し）", v => { saveSettings({ fitNames: v }); fitNames(); }))),
     h("section", null, h("h3", { text: "盤面" }),
       setrow("盤の大きさ", sel("set-bsize", SET.bsize, [["standard", "標準"], ["large", "大きめ"], ["max", "画面いっぱい"]], v => saveSettings({ bsize: v })), "set-bsize"),
       setrow("盤の色", sw),
@@ -2924,8 +2966,7 @@ function openSettings() {
       setrow("文字の大きさ", sel("set-text", LOCAL.text, [["standard", "標準"], ["large", "大きめ"], ["xlarge", "特大"]], v => saveLocal({ text: v })), "set-text"),
       setrow("縦長の画面の一覧", sel("set-view", LOCAL.view, [["cards", "フォルダとサムネイルで表示"], ["list", "リストで表示"]], v => { saveLocal({ view: v }); S.folder = "all"; S.cardAll = false; renderLibrary(); }), "set-view"),
       setrow("盤のタップ操作", check("set-touch", LOCAL.touchNav, "盤の右半分を叩くと進み、左半分で戻る（スワイプも可）", v => { saveLocal({ touchNav: v }); }))),
-    h("section", null, h("h3", { text: "再生と操作" }),
-      setrow("自動再生の速さ", sel("set-speed", SET.speed, [[500, "速い（0.5 秒）"], [900, "ふつう（0.9 秒）"], [1500, "ゆっくり（1.5 秒）"], [2500, "じっくり（2.5 秒）"]], v => saveSettings({ speed: +v })), "set-speed"),
+    h("section", null, h("h3", { text: "操作" }),
       setrow("ホイール操作", sel("set-wheel", SET.wheel, [["down", "下に回すと進む（lichess と同じ）"], ["up", "上に回すと進む"], ["off", "使わない"]], v => saveSettings({ wheel: v })), "set-wheel")),
     versionSection(),
     h("p", { class: "hint", text: "「この端末だけの設定」以外は書庫に保存され、iPad と Mac で共有されます。" }),
