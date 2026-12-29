@@ -51,8 +51,10 @@ with sync_playwright() as p:
         check(f"{tag}: the move buttons are on screen with long names", ok and r[2] >= 440, r)
         nm = pg.evaluate("() => [...document.querySelectorAll('.match-head .mside .nm')].map(n => [n.scrollWidth <= n.clientWidth + 1, getComputedStyle(n).fontSize])")
         check(f"{tag}: long names are shown whole, both at the same size", all(x[0] for x in nm) and nm[0][1] == nm[1][1], nm)
-        order = pg.evaluate("() => [...document.querySelectorAll('.match-head .mside')].map(m => [...m.children].filter(e => !e.classList.contains('sr')).map(e => e.classList.contains('side-dot') ? 'dot' : 'name'))")
-        check(f"{tag}: the white mark after White's name, the black one before Black's", order == [["name", "dot"], ["dot", "name"]], order)
+        sym = pg.evaluate("""() => { const hd = document.querySelector('.match-head').getBoundingClientRect();
+          const c = [...document.querySelectorAll('.match-head .mside .nm')].map(n => { const r = n.getBoundingClientRect(); return (r.left + r.right) / 2; });
+          return [document.querySelectorAll('.match-head .side-dot').length, c[0] - hd.left, hd.right - c[1], hd.width]; }""")
+        check(f"{tag}: no white / black marks by the names, and the names mirror each other", sym[0] == 0 and abs(sym[1] - sym[2]) < 3 and abs(sym[1] - sym[3] / 4) < sym[3] * 0.06, sym)
         check(f"{tag}: a long name stays on one line", pg.evaluate("() => [...document.querySelectorAll('.match-head .mside .nm')].every(n => n.getBoundingClientRect().height < 40)"))
         go_first = "button.wood[aria-label='最初へ']"
         pg.locator(go_first).click(); pg.wait_for_timeout(300)
@@ -90,9 +92,7 @@ with sync_playwright() as p:
             check("the theme is kept in the shared settings", pg.evaluate("SET.accent") == "navy")
             sw.filter(has_text="深緑").click(); pg.wait_for_timeout(300)
             check("back to the dark green", pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == "#1e5a43")
-            pg.locator("#set-fitnames").uncheck(); pg.wait_for_timeout(300)
-            check("name fitting can be turned off", pg.evaluate("() => [...document.querySelectorAll('.match-head .nm')].every(n => !n.style.fontSize)"))
-            pg.locator("#set-fitnames").check(); pg.wait_for_timeout(300)
+            check("no setting for the long names any more", pg.locator("#set-fitnames").count() == 0)
             pg.evaluate("() => { LOCAL.text = 'xlarge'; applyLocal(); window.dispatchEvent(new Event('resize')); }"); pg.keyboard.press("Escape"); pg.wait_for_timeout(600)
             ok, r = nav_fits(pg)
             check("still on screen with a larger text size", ok, r)
