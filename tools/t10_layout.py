@@ -50,7 +50,14 @@ with sync_playwright() as p:
         ok, r = nav_fits(pg)
         check(f"{tag}: the move buttons are on screen with long names", ok and r[2] >= 440, r)
         check(f"{tag}: a long name stays on one line", pg.evaluate("() => [...document.querySelectorAll('.match-head .mside .nm')].every(n => n.getBoundingClientRect().height < 40)"))
+        go_first = "button.wood[aria-label='最初へ']"
+        pg.locator(go_first).click(); pg.wait_for_timeout(300)
+        top0 = pg.evaluate("document.querySelector('#detail .board').getBoundingClientRect().top + scrollY")
+        check(f"{tag}: over the board only the players (no date, event or Favorite)", pg.locator(".match-head .sub").count() == 0 and pg.locator(".match-head .fav-btn").count() == 0 and "1966" not in pg.locator(".match-head").inner_text())
+        check(f"{tag}: the date and the event are in the facts, with the Favorite button", "1966" in pg.locator("#detail .facts").inner_text() and "World Championship" in pg.locator("#detail .facts").inner_text() and pg.locator(".info .favrow .fav-btn").count() == 1)
         pg.locator(".moves [data-ply='7']").click(); pg.wait_for_timeout(400)   # captured pieces show up
+        top1 = pg.evaluate("document.querySelector('#detail .board').getBoundingClientRect().top + scrollY")
+        check(f"{tag}: the board does not move when pieces are taken", abs(top1 - top0) < 0.5 and "+" in pg.locator(".match-head").inner_text(), (top0, top1))
         ok, r = nav_fits(pg)
         check(f"{tag}: still on screen with captured pieces", ok, r)
         pg.locator(".movenote .add-var").click(); pg.wait_for_timeout(500)
@@ -59,6 +66,11 @@ with sync_playwright() as p:
         pg.locator(".varbar .btn", has_text="やめる").click(); pg.wait_for_timeout(300)
         if "Mini" in name and "landscape" not in name:
             pg.screenshot(path=str(SHOTS / "25-fit-portrait.png"))
+            fb = pg.locator(".info .favrow .fav-btn"); fb.scroll_into_view_if_needed(); fb.click(); pg.wait_for_timeout(500)
+            gid = pg.evaluate("S.selId")
+            check("Favorite from the facts", pg.evaluate("id => !!MEM.get('games/' + id).v.fav", gid) and fb.get_attribute("aria-pressed") == "true")
+            fb.click(); pg.wait_for_timeout(500)
+            pg.evaluate("window.scrollTo(0, 0)")
             # larger text in the settings: opened from the backup button
             check("the masthead has a single button on the right", pg.locator(".masthead button", has_text="設定").count() == 0 and "⚙" in pg.locator("#sync-chip").inner_text())
             pg.click("#sync-chip"); pg.wait_for_timeout(300)
