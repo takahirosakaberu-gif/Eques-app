@@ -24,7 +24,7 @@ def go_to(pg, n):
     pg.wait_for_timeout(250)
 def open_game(pg, wide, text):
     if wide:
-        pg.locator("#list .item", has_text=text).click()
+        (pg.locator("#list .item", has_text=text).first if pg.locator("#list").is_visible() else pg.locator(".card-g", has_text=text).first.locator(".open")).click()
     else:
         if not pg.locator(".card-g", has_text=text).count():
             pg.locator(".card-f", has_text="すべての棋譜").locator(".open").click(); pg.wait_for_timeout(400)

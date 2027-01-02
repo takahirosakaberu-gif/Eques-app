@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 16;
+const APP_VERSION = 18;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -649,7 +649,7 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
-const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green", fitNames: true };
+const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green" };
 // theme colours: [key, name, light accent, light panel, dark accent, dark panel]; the panels go to the status bar (theme-color)
 const ACCENTS = [
   ["green", "深緑", "#1e5a43", "#f8faf7", "#79c3a0", "#18211d"],
@@ -1488,7 +1488,13 @@ function folderCounts() {
   const total = (id, d = 0) => { if (memo.has(id)) return memo.get(id); let n = direct.get(id) || 0; if (d < 12) for (const c of folderChildren(id)) n += total(c.id, d + 1); memo.set(id, n); return n; };
   return { direct, none, total };
 }
-function selectFolder(key) { S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary(); if (cardMode()) scrollPageTop(); }
+function selectFolder(key) {
+  closeGame();                                                  // a folder always opens on its list, on every screen
+  S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary();
+  if (gridMode()) scrollPageTop();
+}
+function closeGame() { if (!S.selId) return; if (replay) replay.stop(); S.selId = null; rememberOpen(null); }
+function backToList() { closeGame(); renderLibrary(); }
 const NARROW = window.matchMedia ? window.matchMedia("(max-width: 899px)") : { matches: false };
 /* ---------- folder list: a drawer on narrow screens, a column that can be hidden on wide ones ---------- */
 const EDGE = 24;                                               // px from the left edge where a swipe opens the folder list
@@ -1530,6 +1536,27 @@ $("#folder-add").addEventListener("click", e => {
 })();
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => setDrawer(false));
 function cardMode() { return LOCAL.view !== "list" && NARROW.matches; }
+// wide screens: while no game is open, the folder's contents take the place of the board, beside the folder column
+function overview() { return !NARROW.matches && !S.selId && S.games.size > 0; }
+function gridMode() { return cardMode() || overview(); }
+// wide screens: "back to the list" sits in the masthead, so it takes no height from the board
+function showMastBack() { $("#mast-back").hidden = NARROW.matches || !S.selId || !["", "#library"].includes(location.hash); }
+$("#mast-back").addEventListener("click", () => { backToList(); scrollPageTop(); });
+const LIST_PARTS = ["#crumbs", "#cardtools", "#grid"].map(q => $(q));
+function placeList() {
+  const on = overview(), box = $("#overview");
+  $("#lib").classList.toggle("overview", on);
+  showMastBack();
+  if (on) { if (LIST_PARTS[0].parentElement !== box) box.append(...LIST_PARTS); }
+  else if (LIST_PARTS[0].parentElement === box) $("#list").before(...LIST_PARTS);
+}
+const MOUSE = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) && !COARSE;
+// with a mouse, cards can be dragged onto a folder in the column, like the rows of the list
+function dragCard(el, data) {
+  if (!MOUSE || !overview() || !S.canWrite || !S.db) return;
+  el.draggable = true;
+  el.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", data); e.dataTransfer.effectAllowed = "move"; });
+}
 const SAFE_FEN = /^[pnbrqkPNBRQK1-8\/]+$/;
 function miniBoard(fen, flip) {
   const wrap = h("span", { class: "mini", role: "img", "aria-label": "局面" });
@@ -1605,7 +1632,7 @@ function folderCard(key, name, count, sub, onclick) {
     h("span", { class: "name" }, h("span", null, key === "fav" ? h("span", { class: "star-ic", "aria-hidden": "true", text: "★" }) : null, name)),
     h("span", { class: "sub", text: `${count.toLocaleString()} 局` + (sub ? `　フォルダ ${sub}` : "") }));
   card.append(h("span", { class: "tab", "aria-hidden": "true" }), open);
-  if (real && S.canWrite && S.db) { card.append(kebab(`「${name}」の操作`, () => folderMenu(key))); attachMenu(open, () => folderMenu(key)); }
+  if (real && S.canWrite && S.db) { card.append(kebab(`「${name}」の操作`, () => folderMenu(key))); attachMenu(open, () => folderMenu(key)); dragCard(open, "folder:" + key); }
   return card;
 }
 function gameCard(g) {
@@ -1627,7 +1654,7 @@ function gameCard(g) {
   if (S.selecting) card.append(h("span", { class: "check", "aria-hidden": "true" }, "✓"));
   else if (g.fav) card.append(h("span", { class: "fav-badge", title: FAV_NAME }, "★", h("span", { class: "sr", text: FAV_NAME })));
   if (S.selecting) { /* no menu while picking */ }
-  else if (S.canWrite && S.db) { card.append(kebab("この棋譜の操作", () => gameMenu(g.id))); attachMenu(open, () => gameMenu(g.id)); }
+  else if (S.canWrite && S.db) { card.append(kebab("この棋譜の操作", () => gameMenu(g.id))); attachMenu(open, () => gameMenu(g.id)); dragCard(open, "game:" + g.id); }
   return card;
 }
 function renderGrid(list) {
@@ -1636,7 +1663,7 @@ function renderGrid(list) {
   if (fa && fa.parentElement !== tools) tools.append(fa);
   const filtersOn = activeFilterCount() > 0;
   const { none, total } = folderCounts();
-  const home = S.folder === "all" && !S.cardAll && !filtersOn;
+  const home = cardMode() && S.folder === "all" && !S.cardAll && !filtersOn;
   if (home) {
     S.visibleGames = [];
     const cards = h("div", { class: "cards" });
@@ -1651,8 +1678,8 @@ function renderGrid(list) {
     return;
   }
   const inFolder = !isVirtual(S.folder);
-  if (inFolder && !filtersOn) {
-    const kids = folderChildren(S.folder);
+  if ((inFolder || (S.folder === "all" && !cardMode())) && !filtersOn) {
+    const kids = folderChildren(inFolder ? S.folder : "");
     if (kids.length) grid.append(h("h3", { class: "gsec", text: "フォルダ" }), h("div", { class: "cards" }, kids.map(k => folderCard(k.id, k.name || "無題", total(k.id), folderChildren(k.id).length, () => selectFolder(k.id)))));
   }
   const games = (inFolder && !filtersOn) ? list.filter(g => g.folder === S.folder) : list;
@@ -1672,7 +1699,7 @@ function renderFolders() {
     const pad = h("span", { style: `flex:none;width:${depth * 18}px` });
     const caret = h("button", { class: "caret" + (opts.kids ? "" : " none"), type: "button", "aria-label": opts.open ? "閉じる" : "開く", "aria-expanded": opts.kids ? String(!!opts.open) : null, tabindex: opts.kids ? null : "-1", onclick: () => toggleCollapse(key) }, opts.open ? "▾" : "▸");
     const b = h("button", { class: "frow", type: "button", "aria-current": S.folder === key ? "true" : "false", onclick: () => {
-      if (NARROW.matches) { if (S.selId) { S.selId = null; rememberOpen(null); } setDrawer(false); }
+      if (NARROW.matches) setDrawer(false);
       selectFolder(key);
     } });
     if (opts.folder) b.append(folderIcon());
@@ -1724,8 +1751,7 @@ function renderCrumbs(count) {
   }
   const homeCards = cardMode() && S.folder === "all" && !S.cardAll && !activeFilterCount();
   // inside a folder: a plain "back" button to one level up, like "← 一覧へ戻る" beside a game
-  // (on wide screens only while the folder column is hidden, since the column does the same)
-  if (!homeCards && (cardMode() || LOCAL.side === false) && !(S.folder === "all" && !cardMode())) {
+  if (!homeCards && gridMode() && !(S.folder === "all" && !cardMode())) {
     let up = "all";
     if (!isVirtual(S.folder) && S.folders.has(S.folder)) { const pa = effParent(S.folders.get(S.folder)); if (pa && S.folders.has(pa)) up = pa; }
     const label = up === "all" ? (cardMode() ? "← フォルダ一覧へ戻る" : "← すべての棋譜へ戻る") : `← 「${S.folders.get(up).name || "無題"}」へ戻る`;
@@ -1749,7 +1775,7 @@ function renderFolderActions() {
   box.textContent = "";
   $("#folder-add").hidden = !(S.db && S.canWrite);
   if (!S.db || !S.canWrite) return;
-  if (cardMode() && !(S.folder === "all" && !S.cardAll && !activeFilterCount())) {
+  if (overview() || (cardMode() && !(S.folder === "all" && !S.cardAll && !activeFilterCount()))) {
     box.append(h("button", { class: "btn" + (S.selecting ? " primary" : ""), type: "button", onclick: () => { S.selecting = !S.selecting; S.picked = new Set(); renderLibrary(); } }, S.selecting ? "選択をやめる" : "選んで移動"));
   }
 }
@@ -1909,7 +1935,7 @@ function gameMenu(id) {
 }
 function renderSelBar() {
   let bar = $("#selbar");
-  if (!S.selecting || !cardMode()) { if (bar) bar.remove(); return; }
+  if (!S.selecting || !gridMode()) { if (bar) bar.remove(); return; }
   if (!bar) { bar = h("div", { class: "selbar", id: "selbar", role: "toolbar", "aria-label": "選んだ棋譜の操作" }); document.body.append(bar); }
   bar.textContent = "";
   const n = S.picked.size;
@@ -1920,6 +1946,8 @@ function renderSelBar() {
     h("button", { class: "btn", type: "button", onclick: () => { S.selecting = false; S.picked = new Set(); renderLibrary(); } }, "完了"));
 }
 function renderLibrary() {
+  if (S.selId && S.loaded && !S.games.has(S.selId)) S.selId = null;
+  placeList();
   renderCount(); renderTagList(); renderPlayerList(); renderFolders(); renderResultOptions();
   const nAct = activeFilterCount();
   $("#filter-sum").textContent = nAct ? `絞り込みと並び順（${nAct}件の条件）` : "絞り込みと並び順";
@@ -1935,8 +1963,8 @@ function renderLibrary() {
   const list = filtered();
 
   renderCrumbs(list.length);
-  if (cardMode()) renderGrid(list);
-  else { const fa = $("#factions"); const box = $("#folders-box .box-body"); if (fa && box && fa.parentElement !== box) box.append(fa); }
+  if (gridMode()) renderGrid(list);
+  else { renderSelBar(); const fa = $("#factions"); const box = $("#folders-box .box-body"); if (fa && box && fa.parentElement !== box) box.append(fa); }
   const el = $("#list"); el.textContent = "";
   if (!S.games.size) {
     el.append(h("div", { class: "more hint", text: S.loaded ? "棋譜はまだありません" : (S.db ? "読み込み中…" : "保存機能に接続していません") }));
@@ -1961,9 +1989,6 @@ function renderLibrary() {
   }
   if (list.length > S.limit) el.append(h("div", { class: "more" }, h("button", { class: "btn", type: "button", onclick: () => { S.limit += 300; renderLibrary(); } }, `さらに表示（残り ${(list.length - S.limit).toLocaleString()} 局）`)));
 
-  // keep a game on the board on wide screens
-  if (list.length && window.matchMedia("(min-width: 900px)").matches && (!S.selId || !S.games.has(S.selId) || !list.some(g => g.id === S.selId))) { selectGame(list[0].id, true); return; }
-  if (S.selId && !S.games.has(S.selId)) { S.selId = null; }
   renderDetail();
 }
 
@@ -1980,7 +2005,7 @@ let replay = null;
 const D = {};
 function buildDetailShell(host) {
   host.textContent = ""; D.id = null; D.headSig = null; D.favBtn = null;
-  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
+  host.append(h("button", { class: "btn back", type: "button", onclick: backToList }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
   replay = new Replay(bcol, {
@@ -2041,13 +2066,13 @@ function fitBoard() {
   }
   fitNames();
 }
-// Long names: make the letters smaller until the whole name fits on its line (a trial; it can be turned off in the settings)
+// Long names: make the letters smaller until the whole name fits on its line
 // (both names get the same size, so that the two sides look alike)
 function fitNames() {
   if (!D.head) return;
   const nms = [...D.head.querySelectorAll(".mside .nm")];
   for (const nm of nms) nm.style.fontSize = "";
-  if (SET.fitNames === false || !nms.length) return;
+  if (!nms.length) return;
   let size = Infinity;
   for (const nm of nms) {
     const full = nm.scrollWidth, room = nm.clientWidth;
@@ -2075,8 +2100,9 @@ function renderDetail() {
   const raw = S.games.get(S.selId);
   if (!raw) return;
   const g = Object.assign({ id: S.selId }, raw);
+  rememberOpen(S.selId);                                        // also when the same game is opened again from the list
   if (D.id !== S.selId) {
-    D.id = S.selId; D.noteDirty = false; D.pgn = null; D.missing = null; rememberOpen(S.selId);
+    D.id = S.selId; D.noteDirty = false; D.pgn = null; D.missing = null;
     D.note.value = g.note || ""; D.noteSave.disabled = true;
     loadGameBoard(S.selId);
   } else if (D.missing === D.id && !D.loading) {
@@ -2119,12 +2145,11 @@ function renderMatchHead(g, id) {
       box.append(h("div", { class: "one", text: g.title || "無題の棋譜" }),
         h("div", { class: "capline" }, h("span", { class: "side-dot w", title: "白" }), D.capBox.w, h("span", { class: "side-dot b", title: "黒" }), D.capBox.b));
     } else {
-      // the white / black mark sits on the side of the result: after White's name, before Black's
+      // White on the left half, Black on the right half, each name centred in its half so the two sides mirror each other
       const side = (name, c) => {
-        const dot = h("span", { class: "side-dot " + c, title: c === "w" ? "白" : "黒" });
         const nm = name ? h("span", { class: "nm", text: name, title: name }) : h("span", { class: "unk", text: "不明" });
         const sr = h("span", { class: "sr", text: c === "w" ? "白：" : "黒：" });
-        return h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") }, ...(c === "w" ? [sr, nm, dot] : [dot, sr, nm])), D.capBox[c]);
+        return h("div", { class: "mside-wrap " + c }, h("div", { class: "mside " + c + (isMine(name) ? " mine" : "") }, sr, nm), D.capBox[c]);
       };
       const r = g.result && g.result !== "*" ? resultLabel(g.result) : "–";
       box.append(side(g.white, "w"), h("span", { class: "res", title: "結果", text: r }), side(g.black, "b"));
@@ -2212,10 +2237,12 @@ async function loadGameBoard(id) {
 
 function selectGame(id, silent) {
   if (replay) replay.stop();
+  const fromList = gridMode();
   S.selId = id;
   if (!silent) for (const b of document.querySelectorAll("#list .item")) b.setAttribute("aria-current", "false");
   renderLibrary();
-  if (!silent && !window.matchMedia("(min-width: 900px)").matches) scrollPageTop();
+  if (!silent && (fromList || NARROW.matches)) scrollPageTop();
+  queueFit();
 }
 
 async function setThumbHere() {
@@ -2734,6 +2761,7 @@ function route() {
   for (const p of document.querySelectorAll("[data-viewpanel]")) p.hidden = p.dataset.viewpanel !== v;
   for (const a of document.querySelectorAll(".tabs a")) a.setAttribute("aria-current", a.dataset.view === v ? "page" : "false");
   if (replay && v !== "library") replay.stop();
+  showMastBack();
   if (v === "library") renderLibrary();
   if (v === "compose") renderCompose();
 }
@@ -2769,7 +2797,7 @@ document.addEventListener("keydown", e => {
   if (!replay || location.hash.replace("#", "") !== "library" && location.hash) return;
   const tag = (e.target && e.target.tagName) || "";
   if (/INPUT|TEXTAREA|SELECT/.test(tag) || $("#settings-overlay") || $("#sheet-overlay")) return;
-  if (replay.entry) return;
+  if (replay.entry || !S.selId) return;                         // the list is showing, not the board
   if (e.key === "ArrowRight") { replay.step(1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { replay.step(-1); e.preventDefault(); }
   else if (e.key === "Home") { replay.go(0); e.preventDefault(); }
@@ -2946,7 +2974,7 @@ function openSettings() {
           const dot = h("span", { class: "acc" }); dot.style.setProperty("--a-l", la); dot.style.setProperty("--a-d", da);
           box.append(h("button", { class: "swatch", type: "button", "aria-pressed": (SET.accent || "green") === k ? "true" : "false", onclick: () => { saveSettings({ accent: k }); draw(); } }, dot, label)); } };
         draw(); return box; })()),
-      setrow("長い名前", check("set-fitnames", SET.fitNames !== false, "盤の上の名前が長いときは文字を小さくして全部見せる（試し）", v => { saveSettings({ fitNames: v }); fitNames(); }))),
+      ),
     h("section", null, h("h3", { text: "盤面" }),
       setrow("盤の大きさ", sel("set-bsize", SET.bsize, [["standard", "標準"], ["large", "大きめ"], ["max", "画面いっぱい"]], v => saveSettings({ bsize: v })), "set-bsize"),
       setrow("盤の色", sw),

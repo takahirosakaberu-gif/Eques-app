@@ -109,6 +109,8 @@ with sync_playwright() as p:
     c = b.new_context(**dev); attach(c, repo)
     pg = c.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     connect(pg)
+    check("wide: the list comes first, beside the folder column", pg.locator("#ftree").is_visible() and pg.locator("#overview .card-g").count() > 0 and pg.locator(".board").count() == 0)
+    pg.locator("#overview .card-g .open").first.click(); pg.wait_for_timeout(800)
     check("wide: folder column shown beside the board", pg.locator("#ftree").is_visible() and pg.locator(".board").first.is_visible())
     w0 = pg.evaluate("document.querySelector('.board').getBoundingClientRect().width")
     pg.click("#menu-btn"); pg.wait_for_timeout(400)

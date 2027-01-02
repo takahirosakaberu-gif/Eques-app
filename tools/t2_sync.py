@@ -109,7 +109,7 @@ with sync_playwright() as p:
     check("iPad sees Mac import", len(games(ipad)) == EXP + 3, len(games(ipad)))
 
     # ---- concurrent edits of the same game ----
-    target = sorted(games(ipad), key=lambda x: x["id"])[0]["id"]
+    target = ann["id"]
     folder = mac.evaluate("Array.from(S.folders.keys())[0]")
     fi["off"] = True; fm["off"] = True     # neither can talk to GitHub for a moment
     ipad.evaluate("id => S.db.doc('games/' + id).update({ tags: ['iPadで付けたタグ'], fav: true, updatedAt: Date.now() })", target)
@@ -128,7 +128,8 @@ with sync_playwright() as p:
     check("GitHub has merged record", remote[target]["v"].get("folder") == folder and remote[target]["v"].get("tags") == ["iPadで付けたタグ"])
 
     # ---- deletion does not come back ----
-    victim = sorted(games(ipad), key=lambda x: x["id"])[1]["id"]
+    # not the Annotated game: it is still in the import box, so once deleted it would rightly be imported again below
+    victim = bom[0]["id"]
     fm["off"] = True
     mac.evaluate("id => S.db.doc('games/' + id).update({ note: 'Macで書いたメモ（削除前）', updatedAt: Date.now() })", victim)
     ipad.evaluate("async id => { await S.db.doc('games/' + id).delete(); await S.db.doc('pgns/' + id).delete(); }", victim)

@@ -65,6 +65,7 @@ python3 tools/t7_sort_notes.py # 並び順（対局日）・chess.com などの�
 python3 tools/t8_comments_compose.py # 1手ごとの自分のコメント・手入力で作った局面へ戻る・手番を選ぶ
 python3 tools/t9_variations_caps.py  # 変化手順（入れる・枝の中の枝・消す・PGN の変化）と取った駒の表示
 python3 tools/t10_layout.py       # 長い名前でも進むボタンが画面内・設定はバックアップから・フォルダの「戻る」
+python3 tools/t11_folder_list.py  # PC・横向き：フォルダを選ぶとまず中身の一覧、棋譜を選ぶと盤
 ```
 
 `tools/sample-migration.json` は試験用の見本データで、持ち主の棋譜ではありません。

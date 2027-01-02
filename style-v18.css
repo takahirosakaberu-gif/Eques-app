@@ -598,3 +598,18 @@ body.touch .caps { height: 1.6rem; }
 .match-head .mside .nm { line-height: 1.35; }
 .match-head .mside.w .side-dot { margin-left: 0.35em; margin-right: 0; }
 .match-head .mside.b .side-dot { margin-right: 0.35em; margin-left: 0; }
+
+/* ---- names over the board: each centred in its half (the two halves are the same width), no white / black mark ---- */
+.match-head .mside-wrap, .match-head .mside-wrap.b { align-items: center; text-align: center; }
+.match-head .mside, .match-head .mside.b { justify-content: center; text-align: center; }
+.match-head .caps { justify-content: center; }
+
+/* ---- wide screens: a folder opens on its list, in the place of the board ---- */
+.overview-pane { display: none; }
+@media (min-width: 900px) {
+  .lib.overview .overview-pane { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .lib.overview .detail, .lib.overview #list, .lib.overview #crumbs .subfolders { display: none; }
+  .lib.overview .grid { display: grid; gap: 22px; }
+  .lib.overview .cardtools { display: flex; }
+  .lib.overview .crumbs .path { font-size: 1.35rem; }
+}

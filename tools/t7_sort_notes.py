@@ -11,12 +11,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "tools" / "shots"; SHOTS.mkdir(exist_ok=True)
 MIG = ROOT / "tools" / "sample-migration.json"
 EXTRA = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-httpd = serve(str(ROOT), 8770)
+httpd = serve(str(ROOT), 8771)
 repo = MockRepo()
 results = []; errors = []
 def check(name, ok, info=""):
     results.append((name, bool(ok))); print(("PASS " if ok else "FAIL ") + name, info)
-URL = "http://127.0.0.1:8770/"
+URL = "http://127.0.0.1:8771/"
 NEXT = "button.wood[aria-label='1手進む']"
 
 # three made-up games: chess.com style (NAG + %c_effect + %clk), a text comment, and plain
@@ -85,7 +85,7 @@ with sync_playwright() as p:
 
         # ---- order ----
         if wide:
-            names = lambda: pg.locator("#list .item").all_inner_texts()
+            names = lambda: pg.locator(".card-g").all_inner_texts()
         else:
             if not pg.locator(".card-g").count():
                 pg.locator(".card-f", has_text="すべての棋譜").locator(".open").click(); pg.wait_for_timeout(500)
@@ -105,10 +105,7 @@ with sync_playwright() as p:
         pg.screenshot(path=str(SHOTS / f"16-sort-{'landscape' if wide else 'portrait'}.png"))
 
         # ---- annotations ----
-        if wide:
-            pg.locator("#list .item", has_text="Alpha").click()
-        else:
-            pg.locator(".card-g", has_text="Alpha").locator(".open").click()
+        pg.locator(".card-g", has_text="Alpha").locator(".open").click()
         pg.wait_for_timeout(800)
         go_to(pg, 0)
         syms = pg.locator(".moves .nag").all_inner_texts()

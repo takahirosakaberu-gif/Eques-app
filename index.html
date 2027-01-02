@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v17.css">
+<link rel="stylesheet" href="./style-v18.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 17, "previous": 16, "history": [
+<script type="application/json" id="eques-versions">{"current": 18, "previous": 17, "history": [
+  {"v": 18, "date": "2027-01-02", "note": "PC・横向きでも、フォルダを選ぶとまず中身の一覧を出すようにした（盤は棋譜を選んだときだけ）。一覧へ戻るボタンも付けた"},
   {"v": 17, "date": "2026-12-29", "note": "盤の上の名前を左右それぞれの真ん中にそろえ、名前の横の白黒の印をなくした。長い名前を縮める設定はなくし、いつも縮めて全部見せるようにした"},
   {"v": 16, "date": "2026-12-29", "note": "名前の横の白黒の印を結果の側に寄せ、長い名前は文字を縮めて全部見せるようにした（試し・設定で切れる）。テーマの色を選べるようにした。設定から自動再生の名残を消した"},
   {"v": 15, "date": "2026-12-29", "note": "盤の上から対局日・大会と Favorite ボタンを外し（Favorite は情報欄へ）、取った駒の行の高さを最初から取って盤がずれないようにした"},
@@ -40,7 +41,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 16) location.replace("./index-prev.html");
+    if (want && want === 17) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -52,6 +53,7 @@
 <header class="masthead">
   <div class="masthead-inner">
     <button class="btn menu-btn" type="button" id="menu-btn" aria-label="フォルダ一覧を出す・閉じる" aria-controls="drawer" aria-expanded="false">☰</button>
+    <button class="btn mast-back" type="button" id="mast-back" hidden>← 一覧へ戻る</button>
     <div class="brand"><h1>Eques</h1><span class="count" id="count">読み込み中…</span></div>
     <nav class="tabs" aria-label="画面">
       <a href="#library" data-view="library">書庫</a>
@@ -116,6 +118,7 @@
         <div class="grid" id="grid"></div>
         <div class="list" id="list"></div>
       </div>
+      <div class="overview-pane" id="overview"></div>
       <div class="detail" id="detail"></div>
     </div>
   </section>
@@ -180,6 +183,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v17.js"></script>
+<script src="./app-v18.js"></script>
 </body>
 </html>

@@ -38,7 +38,7 @@ with sync_playwright() as p:
         tag = "縦" if "landscape" not in name else "横"
         wide = "landscape" in name
         if wide:
-            pg.locator("#list .item", has_text="エバーグリーン").click(); pg.wait_for_timeout(800)
+            pg.locator(".card-g", has_text="エバーグリーン").locator(".open").click(); pg.wait_for_timeout(800)   # the list comes first
         else:
             open_card(pg, "エバーグリーン")
         step(pg, 5)
@@ -67,8 +67,8 @@ with sync_playwright() as p:
             pg.locator("button.back").click(); pg.wait_for_timeout(400); open_card(pg, "サーベドラ")
         check(f"{tag}: each game keeps its own move (2)", ply(pg).startswith("2 /"), ply(pg))
 
-        if not wide:
-            pg.locator("button.back").click(); pg.wait_for_timeout(400)
+        if True:
+            pg.locator("#mast-back" if wide else "button.back").click(); pg.wait_for_timeout(400)
             reopen(pg)
             check(f"{tag}: back to the list stays on the list after reopening", not pg.evaluate("document.getElementById('lib').classList.contains('has-sel')"))
         c.close()
