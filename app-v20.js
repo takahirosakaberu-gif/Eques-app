@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 18;
+const APP_VERSION = 20;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -649,7 +649,22 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
-const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green" };
+const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green", ctlPal: "clear", ctlDepth: "mid" };
+// colours for the squares each side controls: [key, name, White, Black, both, strength]
+const CTL_PALS = [
+  ["clear", "くっきり", "#e0231f", "#1d5fe0", "#8a25c9", 0.52],
+  ["soft", "やわらか", "#f07f86", "#7aa8f2", "#b48be8", 0.72],
+  ["deep", "深い色", "#98182c", "#16397d", "#57217c", 0.55],
+  ["vivid", "あざやか", "#ff1f5a", "#00a0f0", "#9b30ff", 0.58],
+  ["amber", "橙と青", "#ec8a00", "#0069b4", "#6a3fa0", 0.6],
+];
+const CTL_DEPTH = [["light", "薄め", 0.65], ["mid", "ふつう", 1], ["strong", "濃いめ", 1.3]];
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${Math.round(a * 100) / 100})`; }
+function applyCtlColours() {
+  const p = CTL_PALS.find(x => x[0] === SET.ctlPal) || CTL_PALS[0], d = CTL_DEPTH.find(x => x[0] === SET.ctlDepth) || CTL_DEPTH[1];
+  const a = Math.min(0.92, p[5] * d[2]);
+  ["w", "b", "x"].forEach((k, i) => { document.body.style.setProperty("--ctl-" + k, rgba(p[2 + i], a)); document.body.style.setProperty("--ctl-" + k + "-solid", p[2 + i]); });
+}
 // theme colours: [key, name, light accent, light panel, dark accent, dark panel]; the panels go to the status bar (theme-color)
 const ACCENTS = [
   ["green", "深緑", "#1e5a43", "#f8faf7", "#79c3a0", "#18211d"],
@@ -695,6 +710,7 @@ function applySettings() {
   document.documentElement.dataset.accent = ac[0];
   // the status bar takes the masthead's colour (see the masthead in the CSS), so it follows the theme
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", /dark/.test(m.getAttribute("media") || "") ? ac[5] : ac[3]);
+  applyCtlColours();
   redrawBoards();
   if (typeof fitNames === "function") try { fitNames(); } catch (e) { /* not ready */ }
 }
@@ -792,12 +808,15 @@ class Board {
     this.el = h("div", { class: "board" + (this.onSquare ? " interactive" : ""), role: "img", "aria-label": "盤面" });
     this.sqLayer = h("div", { class: "squares" });
     this.pcLayer = h("div", { class: "pieces", "aria-hidden": "true" });
-    this.el.append(this.sqLayer, this.pcLayer);
+    this.ctlLayer = h("div", { class: "ctl-layer", "aria-hidden": "true" });
+    this.ctl = null;                                            // the "マスの支配" layer, when the board has one
+    this.el.append(this.sqLayer, this.ctlLayer, this.pcLayer);
     host.append(this.el);
     this.map = {}; this.marks = {};
     this.buildSquares();
     this.el.addEventListener("click", e => {
       const s = e.target.closest("[data-sq]");
+      if (s && this.ctl && this.ctl.takesTap()) { this.ctl.tap(s.dataset.sq); return; }
       if (s && this.onSquare) this.onSquare(s.dataset.sq);
     });
   }
@@ -841,6 +860,7 @@ class Board {
       b.style.left = ((c + 1) * 12.5) + "%"; b.style.top = (r * 12.5) + "%";
       this.pcLayer.append(b);
     }
+    if (this.ctl) this.ctl.sync();
     if (moving.length && !reduceMotion()) {
       for (const [span, a] of moving) {
         const f = this.rc(a.from), t = this.rc(a.to);
@@ -850,6 +870,120 @@ class Board {
       this.pcLayer.getBoundingClientRect();
       requestAnimationFrame(() => { for (const [span] of moving) { span.style.transition = ""; span.style.transform = ""; } });
     }
+  }
+}
+/* ---------- "マスの支配": which squares the pieces control, as a layer of its own over the board ---------- */
+// the squares the piece on `sq` controls: where it could capture, so also its own side's pieces it protects.
+// Pawns only diagonally; pins are not looked at.
+function controlledBy(map, sq) {
+  const p = map[sq]; if (!p) return [];
+  const f0 = FILES.indexOf(sq[0]), r0 = +sq[1], t = p.toLowerCase(), out = [];
+  const at = (f, r) => f >= 0 && f < 8 && r >= 1 && r <= 8 ? FILES[f] + r : null;
+  const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]], LINE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  if (t === "p") { const d = p === "P" ? 1 : -1; return [at(f0 - 1, r0 + d), at(f0 + 1, r0 + d)].filter(Boolean); }
+  if (t === "n") return [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]].map(([a, b]) => at(f0 + a, r0 + b)).filter(Boolean);
+  if (t === "k") return [...DIAG, ...LINE].map(([a, b]) => at(f0 + a, r0 + b)).filter(Boolean);
+  for (const [a, b] of t === "b" ? DIAG : t === "r" ? LINE : [...DIAG, ...LINE]) {
+    for (let k = 1; k < 8; k++) { const s = at(f0 + a * k, r0 + b * k); if (!s) break; out.push(s); if (map[s]) break; }
+  }
+  return out;
+}
+class ControlLayer {
+  // opts: busy() = taps belong to something else for now, canMove = pieces can be moved on this board, onChange()
+  constructor(board, opts = {}) {
+    this.board = board; this.opts = opts; board.ctl = this;
+    this.on = false; this.tool = "piece"; this.all = { w: false, b: false };
+    this.picks = new Map();                                     // square → piece, follows the piece as the game moves on
+    this.painted = new Set();                                   // painted by hand ("we4" = White's colour on e4); stays while the pieces move
+    this.rubbed = new Set();                                    // rubbed out of a side's or a piece's colours, for this position
+    this.panel = h("div", { class: "ctl-panel", role: "group", "aria-label": "マスの支配", hidden: true });
+    this.toggleBtn = h("button", { class: "btn ctl-toggle", type: "button", "aria-pressed": "false", title: "マスの支配を色で見る（C キー）", onclick: () => this.toggle() }, "マスの支配");
+  }
+  takesTap() { return this.on && this.tool !== "move" && !(this.opts.busy && this.opts.busy()); }
+  toggle(on = !this.on) {
+    this.on = on; this.panel.hidden = !on;
+    this.toggleBtn.setAttribute("aria-pressed", String(on));
+    this.board.el.classList.toggle("ctl-on", on);
+    this.render();
+    if (this.opts.onChange) this.opts.onChange();
+  }
+  reset() { this.picks.clear(); this.painted.clear(); this.rubbed.clear(); this.render(); }      // another game
+  clear() { this.all = { w: false, b: false }; this.picks.clear(); this.painted.clear(); this.rubbed.clear(); this.render(); }
+  computed() {
+    const map = this.board.map, got = { w: new Set(), b: new Set() };
+    for (const [sq, p] of Object.entries(map)) {
+      const c = p === p.toUpperCase() ? "w" : "b";
+      if (this.all[c] || this.picks.get(sq) === p) for (const s of controlledBy(map, sq)) got[c].add(s);
+    }
+    return got;
+  }
+  shown() {
+    const got = this.computed();
+    for (const k of this.rubbed) got[k[0]].delete(k.slice(1));
+    for (const k of this.painted) got[k[0]].add(k.slice(1));
+    return got;
+  }
+  tap(sq) {
+    if (this.tool === "piece") {
+      const p = this.board.map[sq]; if (!p) return;
+      if (this.picks.get(sq) === p) this.picks.delete(sq); else this.picks.set(sq, p);
+    } else {
+      const k = this.tool + sq, was = this.shown()[this.tool].has(sq), auto = this.computed()[this.tool].has(sq);
+      this.painted.delete(k); this.rubbed.delete(k);
+      if (was && auto) this.rubbed.add(k); else if (!was && !auto) this.painted.add(k);
+    }
+    this.render();
+  }
+  // the board was drawn again
+  sync() { this.follow(this.board.map, this.board.marks.last); this.render(); }
+  // Let each picked piece keep its colour on the square it moved to. A piece that is gone (taken) stays noted on its
+  // last square without a colour, so stepping back brings the colour back. last = [from, to] of the move that led here.
+  follow(map, last) {
+    const old = this.lastMap || {}, was = this.lastMove;
+    if (Object.keys(map).length === Object.keys(old).length && Object.keys(map).every(s => map[s] === old[s])) { this.lastMove = last; return; }
+    this.rubbed.clear();                                        // what was rubbed out belongs to one position only
+    const own = (a, b) => a && b && (a === a.toUpperCase()) === (b === b.toUpperCase());
+    const next = new Map();
+    for (const [sq, p] of this.picks) {
+      if (old[sq] !== p || map[sq] === p) { next.set(sq, p); continue; }
+      const hop = [last && [last[0], last[1]], was && [was[1], was[0]]].find(m => m && m[0] === sq && own(map[m[1]], p) && old[m[1]] !== map[m[1]]);   // also a promotion
+      const to = hop ? hop[1] : (l => l.length === 1 ? l[0] : null)(Object.keys(map).filter(s => map[s] === p && old[s] !== p));
+      if (to) next.set(to, map[to]); else next.set(sq, p);
+    }
+    this.picks = next; this.lastMap = Object.assign({}, map); this.lastMove = last;
+  }
+  render() {
+    const el = this.board.ctlLayer; el.textContent = "";
+    if (!this.on) return;
+    const got = this.shown();
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const sq = this.board.sqAt(r, c), w = got.w.has(sq), b = got.b.has(sq);
+      const pick = this.picks.has(sq) && this.picks.get(sq) === this.board.map[sq] ? (this.picks.get(sq) === this.picks.get(sq).toUpperCase() ? " pick w" : " pick b") : "";
+      el.append(h("span", { class: (w && b ? "cx" : w ? "cw" : b ? "cb" : "") + pick, dataset: { c: sq } }));
+    }
+    this.renderPanel();
+  }
+  renderPanel() {
+    const box = this.panel; const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    box.textContent = "";
+    const dot = c => h("span", { class: "ctl-dot " + c, "aria-hidden": "true" });
+    const btn = (k, label, title, pressed, fn, ...pre) => h("button", { class: "btn", type: "button", title, dataset: { k }, "aria-pressed": pressed == null ? null : String(!!pressed), onclick: fn }, ...pre, label);
+    const all = c => btn("all" + c, c === "w" ? "白すべて" : "黒すべて", (c === "w" ? "白" : "黒") + "の駒すべてが支配するマスを出す", this.all[c], () => { this.all[c] = !this.all[c]; this.render(); }, dot(c));
+    const tool = (k, label, title, ...pre) => btn("tool" + k, label, title, this.tool === k, () => { this.tool = k; this.render(); }, ...pre);
+    const busy = this.opts.busy && this.opts.busy();
+    const hint = this.tool === "move" ? "色を出したまま、ふだんどおり駒を動かせます。" : busy ? "変化を入れている間は、駒を押すと手になります。" : this.tool === "piece" ? "駒を押すと、その駒が支配するマスに色が付きます。もう一度押すと消えます。" : `マスを押すと、${this.tool === "w" ? "白" : "黒"}の色を塗れます。もう一度押すと消えます。駒を動かしても残ります。`;
+    const pals = h("div", { class: "swatches ctl-pals", role: "group", "aria-label": "色の組み合わせ" });
+    for (const p of CTL_PALS) {
+      const bar = h("span", { class: "ctl-bar" }); for (const c of [p[2], p[4], p[3]]) { const i = h("i"); i.style.background = c; bar.append(i); }
+      pals.append(h("button", { class: "swatch", type: "button", title: p[1], dataset: { k: "pal" + p[0] }, "aria-label": p[1], "aria-pressed": String((SET.ctlPal || "clear") === p[0]), onclick: () => { saveSettings({ ctlPal: p[0] }); this.render(); } }, bar, h("span", { class: "nm", text: p[1] })));
+    }
+    const depth = h("div", { class: "ctl-seg", role: "group", "aria-label": "色の濃さ" }, CTL_DEPTH.map(d => btn("dep" + d[0], d[1], "色の濃さ：" + d[1], (SET.ctlDepth || "mid") === d[0], () => { saveSettings({ ctlDepth: d[0] }); this.render(); })));
+    box.append(
+      h("div", { class: "ctl-row" }, all("w"), all("b"), btn("clear", "消す", "いまの色をすべて消す", null, () => this.clear())),
+      h("div", { class: "ctl-row" }, h("span", { class: "ctl-lab", text: "押すと" }), tool("piece", "駒の利き", "押した駒が支配するマスに色を付ける"), tool("w", "白を塗る", "押したマスを自分で塗る（白の色）", dot("w")), tool("b", "黒を塗る", "押したマスを自分で塗る（黒の色）", dot("b")), this.opts.canMove ? tool("move", "駒を動かす", "色を出したまま、駒を動かす") : null),
+      h("p", { class: "hint ctl-hint", text: hint }),
+      pals, depth);
+    if (had) { const f = box.querySelector(`[data-k="${had}"]`); if (f) f.focus({ preventScroll: true }); }
   }
 }
 function rookShift(m) {
@@ -878,6 +1012,7 @@ class Replay {
     this.wrap = h("div", { class: "board-wrap replay" });
     this.board = new Board(this.wrap);
     this.board.onSquare = sq => { if (this.entry) this.entryTap(sq); };
+    this.ctl = new ControlLayer(this.board, { busy: () => !!this.entry, onChange: () => { showMastBack(); placeCtl(); queueFit(); if (this.ctl.on) showCtl(); } });
     this.hintL = h("div", { class: "tap-hint l", "aria-hidden": "true" }); this.hintR = h("div", { class: "tap-hint r", "aria-hidden": "true" });
     this.board.el.append(this.hintL, this.hintR);
     this.plyLabel = h("span", { class: "ply" });
@@ -894,7 +1029,7 @@ class Replay {
         wb("prev", "1手戻る", () => { this.stop(); this.step(-1); }, "step"),
         wb("next", "1手進む", () => { this.stop(); this.step(1); }, "step"),
         wb("last", "最後へ", () => { this.stop(); this.go(this.fens.length - 1); }, "end")),
-      h("div", { class: "subbar" }, h("span"), this.plyLabel, more),
+      h("div", { class: "subbar" }, this.ctl.toggleBtn, this.plyLabel, more),
       this.extra);
     this.movesEl = h("div", { class: "moves", "aria-label": "指し手" });
     this.movesEl.addEventListener("click", e => {
@@ -916,7 +1051,7 @@ class Replay {
       t0 = null;
       let dir = 0;
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) dir = dx < 0 ? 1 : -1;
-      else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 500) {
+      else if (!this.ctl.on && Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 500) {   // in "マスの支配" a tap colours squares
         const r = this.board.el.getBoundingClientRect();
         dir = (e.clientX - r.left) > r.width / 2 ? 1 : -1;
       }
@@ -941,13 +1076,13 @@ class Replay {
       while (Math.abs(acc) >= 60) { const dir = acc > 0 ? 1 : -1; acc -= dir * 60; this.stop(); this.step(dir); }
     }, { passive: false });
     this.noteEl = h("div", { class: "movenote", "aria-live": "polite", hidden: true });
-    host.append(this.varBar, this.wrap, this.controls, this.noteEl, this.movesEl);
+    host.append(this.varBar, this.wrap, this.controls, this.ctl.panel, this.noteEl, this.movesEl);
     this.fens = [START_FEN]; this.moves = []; this.notes = null; this.mine = {}; this.editing = null; this.ply = 0; this.vp = null; this.timer = null;
     this.pgnVars = []; this.own = []; this.vars = new Map(); this.kids = new Map(); this.entry = null; this.result = "*";
   }
   load(parsed, startAt = 0) {
     this.stop();
-    this.commitEdit(); this.endEntry(false);
+    this.commitEdit(); this.endEntry(false); this.ctl.reset();
     this.start = parsed.startFen; this.moves = parsed.verbose; this.notes = parsed.notes || null; this.result = parsed.result || "*";
     this.mine = Object.assign({}, this.opts.mine ? this.opts.mine() : {});
     const g = new Chess(this.start);
@@ -1030,6 +1165,9 @@ class Replay {
       else if (back) { const m = this.moveAt(was); const rs = rookShift(m); anim = [{ from: m.to, to: m.from }, rs && { from: rs.to, to: rs.from }]; }
     }
     if (p.v) { this.vp = { v: p.v, i: p.i }; this.ply = this.rootPos(p).i; } else { this.vp = null; this.ply = p.i; }
+    if (was.v === p.v && Math.abs(p.i - was.i) > 1 && this.ctl.picks.size) {        // a jump: follow the pieces through the moves between
+      for (let i = was.i + Math.sign(p.i - was.i); i !== p.i; i += Math.sign(p.i - was.i)) { const q = this.moveAt({ v: p.v, i }); this.ctl.follow(fenToMap(this.fenOf({ v: p.v, i })), q ? [q.from, q.to] : null); }
+    }
     const m = this.moveAt(p), nt = this.noteAt(p);
     const badge = nt && nt.nag && m ? { sq: m.to, nag: nt.nag } : null;
     this.board.draw(fenToMap(this.fenOf(p)), { last: m ? [m.from, m.to] : null, badge }, anim);
@@ -1540,7 +1678,12 @@ function cardMode() { return LOCAL.view !== "list" && NARROW.matches; }
 function overview() { return !NARROW.matches && !S.selId && S.games.size > 0; }
 function gridMode() { return cardMode() || overview(); }
 // wide screens: "back to the list" sits in the masthead, so it takes no height from the board
-function showMastBack() { $("#mast-back").hidden = NARROW.matches || !S.selId || !["", "#library"].includes(location.hash); }
+function showMastBack() {
+  const off = NARROW.matches || !S.selId || !["", "#library"].includes(location.hash);
+  $("#mast-back").hidden = off; $("#mast-ctl").hidden = off;
+  $("#mast-ctl").setAttribute("aria-pressed", String(!!(replay && replay.ctl.on)));
+}
+$("#mast-ctl").addEventListener("click", () => { if (replay) replay.ctl.toggle(); });
 $("#mast-back").addEventListener("click", () => { backToList(); scrollPageTop(); });
 const LIST_PARTS = ["#crumbs", "#cardtools", "#grid"].map(q => $(q));
 function placeList() {
@@ -2021,7 +2164,7 @@ function buildDetailShell(host) {
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
   bcol.append(D.status);
-  const info = h("div", { class: "info" });
+  const info = D.info = h("div", { class: "info" });
   D.title = h("input", { class: "title-input", type: "text", id: "d-title", "aria-label": "題名" });
   D.title.addEventListener("change", () => saveField("title", D.title.value.trim() || "無題の棋譜"));
   D.facts = h("dl", { class: "facts" });
@@ -2064,7 +2207,7 @@ function fitBoard() {
     col.style.setProperty("--bw", Math.max(260, Math.floor(w - over)) + "px");
     fitNames();
   }
-  fitNames();
+  fitNames(); placeCtl();
 }
 // Long names: make the letters smaller until the whole name fits on its line
 // (both names get the same size, so that the two sides look alike)
@@ -2081,6 +2224,27 @@ function fitNames() {
     size = Math.min(size, Math.max(base * 0.55, Math.floor(base * room / full * 0.98 * 10) / 10));
   }
   if (size !== Infinity) for (const nm of nms) nm.style.fontSize = size + "px";
+}
+// The panel of "マスの支配" goes where it takes nothing from the board: on top of the details when they stand beside
+// the board, else in the free strip right of the board, else under the buttons.
+function placeCtl() {
+  if (!replay || !D.info || !replay.host.isConnected) return;
+  const host = replay.host, p = replay.ctl.panel, wrap = replay.wrap;
+  const beside = D.info.offsetLeft >= host.offsetLeft + host.offsetWidth - 1;
+  const strip = !beside && !NARROW.matches && host.offsetWidth - wrap.offsetWidth >= 86;
+  p.classList.toggle("strip", strip);
+  if (beside) { if (p.parentElement !== D.info) D.info.prepend(p); }
+  else if (p.parentElement !== host) host.insertBefore(p, replay.noteEl);
+  p.style.left = strip ? wrap.offsetWidth + 8 + "px" : ""; p.style.top = strip ? wrap.offsetTop + "px" : "";
+  p.style.width = strip ? Math.min(150, host.offsetWidth - wrap.offsetWidth - 8) + "px" : "";
+}
+// upright iPad: the panel is under the buttons, so scroll just enough to see its two rows of buttons together with the board
+function showCtl() {
+  const p = replay.ctl.panel; if (!NARROW.matches || p.parentElement !== replay.host) return;
+  const rows = p.querySelectorAll(".ctl-row"), last = rows[rows.length - 1]; if (!last) return;
+  const need = last.getBoundingClientRect().bottom + 8 - window.innerHeight;
+  const room = replay.wrap.getBoundingClientRect().top - document.querySelector(".masthead").getBoundingClientRect().bottom - 4;
+  const by = Math.min(need, room); if (by > 0) window.scrollBy({ top: by });
 }
 let fitQueued = false;
 function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBoard(); }); }
@@ -2501,7 +2665,11 @@ async function doImport() {
 /* ---------- compose view ---------- */
 const C = { step: "start", setupMap: fenToMap(START_FEN), tool: "P", side: "w", game: null, startFen: START_FEN, sel: null, promo: null, board: null };
 function composeBoard() {
-  if (!C.board) C.board = new Board($("#compose-board"), { onSquare: composeTap });
+  if (!C.board) {
+    C.board = new Board($("#compose-board"), { onSquare: composeTap });
+    const ctl = new ControlLayer(C.board, { canMove: true });
+    $("#compose-board").after(h("div", { class: "ctl-compose" }, ctl.toggleBtn), ctl.panel);
+  }
   return C.board;
 }
 $("#steps").addEventListener("click", e => {
@@ -2803,6 +2971,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Home") { replay.go(0); e.preventDefault(); }
   else if (e.key === "End") { replay.go(replay.fens.length - 1); e.preventDefault(); }
   else if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey) { replay.flip(); e.preventDefault(); }
+  else if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { replay.ctl.toggle(); e.preventDefault(); }
   else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey && !e.altKey && S.selId && S.games.has(S.selId)) { setFav(S.selId, !S.games.get(S.selId).fav); e.preventDefault(); }
 });
 window.addEventListener("hashchange", route);

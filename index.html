@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v19.css">
+<link rel="stylesheet" href="./style-v20.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 19, "previous": 18, "history": [
+<script type="application/json" id="eques-versions">{"current": 20, "previous": 19, "history": [
+  {"v": 20, "date": "2027-01-02", "note": "「マスの支配」の色が、駒を動かしても消えないようにした（消すのは「消す」を押したとき）。手入力の盤では、色を出したまま駒を動かせるようにした"},
   {"v": 19, "date": "2027-01-02", "note": "「マスの支配」モードを追加。どの駒がどのマスを支配しているかを盤に色で重ねる（駒を押す・全部出す・手で塗る、色の組み合わせ5種と濃さ3段）"},
   {"v": 18, "date": "2027-01-02", "note": "PC・横向きでも、フォルダを選ぶとまず中身の一覧を出すようにした（盤は棋譜を選んだときだけ）。一覧へ戻るボタンも付けた"},
   {"v": 17, "date": "2026-12-29", "note": "盤の上の名前を左右それぞれの真ん中にそろえ、名前の横の白黒の印をなくした。長い名前を縮める設定はなくし、いつも縮めて全部見せるようにした"},
@@ -42,7 +43,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 18) location.replace("./index-prev.html");
+    if (want && want === 19) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -185,6 +186,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v19.js"></script>
+<script src="./app-v20.js"></script>
 </body>
 </html>
