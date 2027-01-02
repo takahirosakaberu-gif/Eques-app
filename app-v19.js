@@ -11,7 +11,7 @@
      games/<bucket>.json    the list entries of up to 250 games
      pgn/<bucket>.json      the PGN text of the same games
    ===================================================================== */
-const APP_VERSION = 17;
+const APP_VERSION = 19;
 const BUCKET_MAX = 250;
 const CONN_KEY = "eques-conn";
 const IDB_NAME = "eques";
@@ -649,7 +649,22 @@ function h(tag, props, ...kids) {
   }
   return el;
 }
-const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green" };
+const SET_DEFAULT = { pieces: "merida", bsize: "large", board: "linen", coords: true, anim: true, speed: 900, wheel: "down", names: "", orient: "me", accent: "green", ctlPal: "clear", ctlDepth: "mid" };
+// colours for the squares each side controls: [key, name, White, Black, both, strength]
+const CTL_PALS = [
+  ["clear", "くっきり", "#e0231f", "#1d5fe0", "#8a25c9", 0.52],
+  ["soft", "やわらか", "#f07f86", "#7aa8f2", "#b48be8", 0.72],
+  ["deep", "深い色", "#98182c", "#16397d", "#57217c", 0.55],
+  ["vivid", "あざやか", "#ff1f5a", "#00a0f0", "#9b30ff", 0.58],
+  ["amber", "橙と青", "#ec8a00", "#0069b4", "#6a3fa0", 0.6],
+];
+const CTL_DEPTH = [["light", "薄め", 0.65], ["mid", "ふつう", 1], ["strong", "濃いめ", 1.3]];
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${Math.round(a * 100) / 100})`; }
+function applyCtlColours() {
+  const p = CTL_PALS.find(x => x[0] === SET.ctlPal) || CTL_PALS[0], d = CTL_DEPTH.find(x => x[0] === SET.ctlDepth) || CTL_DEPTH[1];
+  const a = Math.min(0.92, p[5] * d[2]);
+  ["w", "b", "x"].forEach((k, i) => { document.body.style.setProperty("--ctl-" + k, rgba(p[2 + i], a)); document.body.style.setProperty("--ctl-" + k + "-solid", p[2 + i]); });
+}
 // theme colours: [key, name, light accent, light panel, dark accent, dark panel]; the panels go to the status bar (theme-color)
 const ACCENTS = [
   ["green", "深緑", "#1e5a43", "#f8faf7", "#79c3a0", "#18211d"],
@@ -695,6 +710,7 @@ function applySettings() {
   document.documentElement.dataset.accent = ac[0];
   // the status bar takes the masthead's colour (see the masthead in the CSS), so it follows the theme
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", /dark/.test(m.getAttribute("media") || "") ? ac[5] : ac[3]);
+  applyCtlColours();
   redrawBoards();
   if (typeof fitNames === "function") try { fitNames(); } catch (e) { /* not ready */ }
 }
@@ -792,12 +808,15 @@ class Board {
     this.el = h("div", { class: "board" + (this.onSquare ? " interactive" : ""), role: "img", "aria-label": "盤面" });
     this.sqLayer = h("div", { class: "squares" });
     this.pcLayer = h("div", { class: "pieces", "aria-hidden": "true" });
-    this.el.append(this.sqLayer, this.pcLayer);
+    this.ctlLayer = h("div", { class: "ctl-layer", "aria-hidden": "true" });
+    this.ctl = null;                                            // the "マスの支配" layer, when the board has one
+    this.el.append(this.sqLayer, this.ctlLayer, this.pcLayer);
     host.append(this.el);
     this.map = {}; this.marks = {};
     this.buildSquares();
     this.el.addEventListener("click", e => {
       const s = e.target.closest("[data-sq]");
+      if (s && this.ctl && this.ctl.takesTap()) { this.ctl.tap(s.dataset.sq); return; }
       if (s && this.onSquare) this.onSquare(s.dataset.sq);
     });
   }
@@ -841,6 +860,7 @@ class Board {
       b.style.left = ((c + 1) * 12.5) + "%"; b.style.top = (r * 12.5) + "%";
       this.pcLayer.append(b);
     }
+    if (this.ctl) this.ctl.sync();
     if (moving.length && !reduceMotion()) {
       for (const [span, a] of moving) {
         const f = this.rc(a.from), t = this.rc(a.to);
@@ -850,6 +870,118 @@ class Board {
       this.pcLayer.getBoundingClientRect();
       requestAnimationFrame(() => { for (const [span] of moving) { span.style.transition = ""; span.style.transform = ""; } });
     }
+  }
+}
+/* ---------- "マスの支配": which squares the pieces control, as a layer of its own over the board ---------- */
+// the squares the piece on `sq` controls: where it could capture, so also its own side's pieces it protects.
+// Pawns only diagonally; pins are not looked at.
+function controlledBy(map, sq) {
+  const p = map[sq]; if (!p) return [];
+  const f0 = FILES.indexOf(sq[0]), r0 = +sq[1], t = p.toLowerCase(), out = [];
+  const at = (f, r) => f >= 0 && f < 8 && r >= 1 && r <= 8 ? FILES[f] + r : null;
+  const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]], LINE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  if (t === "p") { const d = p === "P" ? 1 : -1; return [at(f0 - 1, r0 + d), at(f0 + 1, r0 + d)].filter(Boolean); }
+  if (t === "n") return [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]].map(([a, b]) => at(f0 + a, r0 + b)).filter(Boolean);
+  if (t === "k") return [...DIAG, ...LINE].map(([a, b]) => at(f0 + a, r0 + b)).filter(Boolean);
+  for (const [a, b] of t === "b" ? DIAG : t === "r" ? LINE : [...DIAG, ...LINE]) {
+    for (let k = 1; k < 8; k++) { const s = at(f0 + a * k, r0 + b * k); if (!s) break; out.push(s); if (map[s]) break; }
+  }
+  return out;
+}
+class ControlLayer {
+  // opts: busy() = taps belong to something else for now, note = a line under the hint, onChange()
+  constructor(board, opts = {}) {
+    this.board = board; this.opts = opts; board.ctl = this;
+    this.on = false; this.tool = "piece"; this.all = { w: false, b: false };
+    this.picks = new Map();                                     // square → piece, follows the piece as the game moves on
+    this.paints = new Map();                                    // what was painted by hand, kept for each position
+    this.panel = h("div", { class: "ctl-panel", role: "group", "aria-label": "マスの支配", hidden: true });
+    this.toggleBtn = h("button", { class: "btn ctl-toggle", type: "button", "aria-pressed": "false", title: "マスの支配を色で見る（C キー）", onclick: () => this.toggle() }, "マスの支配");
+  }
+  takesTap() { return this.on && !(this.opts.busy && this.opts.busy()); }
+  toggle(on = !this.on) {
+    this.on = on; this.panel.hidden = !on;
+    this.toggleBtn.setAttribute("aria-pressed", String(on));
+    this.board.el.classList.toggle("ctl-on", on);
+    this.render();
+    if (this.opts.onChange) this.opts.onChange();
+  }
+  reset() { this.picks.clear(); this.paints.clear(); this.render(); }      // another game
+  key() { return Object.entries(this.board.map).map(([s, p]) => s + p).sort().join(""); }
+  hand() { const k = this.key(); if (!this.paints.has(k)) this.paints.set(k, { add: new Set(), del: new Set() }); return this.paints.get(k); }
+  clear() { this.all = { w: false, b: false }; this.picks.clear(); this.paints.delete(this.key()); this.render(); }
+  computed() {
+    const map = this.board.map, got = { w: new Set(), b: new Set() };
+    for (const [sq, p] of Object.entries(map)) {
+      const c = p === p.toUpperCase() ? "w" : "b";
+      if (this.all[c] || this.picks.has(sq)) for (const s of controlledBy(map, sq)) got[c].add(s);
+    }
+    return got;
+  }
+  shown() {
+    const got = this.computed(), hand = this.paints.get(this.key());
+    if (hand) { for (const k of hand.add) got[k[0]].add(k.slice(1)); for (const k of hand.del) got[k[0]].delete(k.slice(1)); }
+    return got;
+  }
+  tap(sq) {
+    if (this.tool === "piece") {
+      const p = this.board.map[sq]; if (!p) return;
+      if (this.picks.has(sq)) this.picks.delete(sq); else this.picks.set(sq, p);
+    } else {
+      const k = this.tool + sq, was = this.shown()[this.tool].has(sq), auto = this.computed()[this.tool].has(sq), hand = this.hand();
+      hand.add.delete(k); hand.del.delete(k);
+      if (was && auto) hand.del.add(k); else if (!was && !auto) hand.add.add(k);
+    }
+    this.render();
+  }
+  // the board was drawn again: let each picked piece keep its colour on the square it moved to
+  sync() {
+    const map = this.board.map, old = this.lastMap || {};
+    if (this.picks.size && old !== map) {
+      const next = new Map();
+      for (const [sq, p] of this.picks) {
+        if (map[sq] === p) { next.set(sq, p); continue; }
+        const to = Object.keys(map).filter(s => map[s] === p && old[s] !== p);
+        if (to.length === 1) next.set(to[0], p);
+      }
+      this.picks = next;
+    }
+    this.lastMap = Object.assign({}, map);
+    this.render();
+  }
+  render() {
+    const el = this.board.ctlLayer; el.textContent = "";
+    if (!this.on) return;
+    const got = this.shown();
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const sq = this.board.sqAt(r, c), w = got.w.has(sq), b = got.b.has(sq);
+      const pick = this.picks.has(sq) ? (this.picks.get(sq) === this.picks.get(sq).toUpperCase() ? " pick w" : " pick b") : "";
+      el.append(h("span", { class: (w && b ? "cx" : w ? "cw" : b ? "cb" : "") + pick, dataset: { c: sq } }));
+    }
+    this.renderPanel();
+  }
+  renderPanel() {
+    const box = this.panel; const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    box.textContent = "";
+    const dot = c => h("span", { class: "ctl-dot " + c, "aria-hidden": "true" });
+    const btn = (k, label, title, pressed, fn, ...pre) => h("button", { class: "btn", type: "button", title, dataset: { k }, "aria-pressed": pressed == null ? null : String(!!pressed), onclick: fn }, ...pre, label);
+    const all = c => btn("all" + c, c === "w" ? "白すべて" : "黒すべて", (c === "w" ? "白" : "黒") + "の駒すべてが支配するマスを出す", this.all[c], () => { this.all[c] = !this.all[c]; this.render(); }, dot(c));
+    const tool = (k, label, title, ...pre) => btn("tool" + k, label, title, this.tool === k, () => { this.tool = k; this.render(); }, ...pre);
+    const busy = this.opts.busy && this.opts.busy();
+    const hint = busy ? "変化を入れている間は、駒を押すと手になります。" : this.tool === "piece" ? "駒を押すと、その駒が支配するマスに色が付きます。もう一度押すと消えます。" : `マスを押すと、${this.tool === "w" ? "白" : "黒"}の色を塗れます。もう一度押すと消えます。両方塗ると「両方」の色になります。`;
+    const pals = h("div", { class: "swatches ctl-pals", role: "group", "aria-label": "色の組み合わせ" });
+    for (const p of CTL_PALS) {
+      const bar = h("span", { class: "ctl-bar" }); for (const c of [p[2], p[4], p[3]]) { const i = h("i"); i.style.background = c; bar.append(i); }
+      pals.append(h("button", { class: "swatch", type: "button", title: p[1], dataset: { k: "pal" + p[0] }, "aria-label": p[1], "aria-pressed": String((SET.ctlPal || "clear") === p[0]), onclick: () => { saveSettings({ ctlPal: p[0] }); this.render(); } }, bar, h("span", { class: "nm", text: p[1] })));
+    }
+    const depth = h("div", { class: "ctl-seg", role: "group", "aria-label": "色の濃さ" }, CTL_DEPTH.map(d => btn("dep" + d[0], d[1], "色の濃さ：" + d[1], (SET.ctlDepth || "mid") === d[0], () => { saveSettings({ ctlDepth: d[0] }); this.render(); })));
+    box.append(
+      h("div", { class: "ctl-row" }, all("w"), all("b"), btn("clear", "消す", "いまの色をすべて消す", null, () => this.clear())),
+      h("div", { class: "ctl-row" }, h("span", { class: "ctl-lab", text: "押すと" }), tool("piece", "駒の利き", "押した駒が支配するマスに色を付ける"), tool("w", "白を塗る", "押したマスを自分で塗る（白の色）", dot("w")), tool("b", "黒を塗る", "押したマスを自分で塗る（黒の色）", dot("b"))),
+      h("p", { class: "hint ctl-hint", text: hint }),
+      pals, depth);
+    if (this.opts.note) box.append(h("p", { class: "hint ctl-hint", text: this.opts.note }));
+    if (had) { const f = box.querySelector(`[data-k="${had}"]`); if (f) f.focus({ preventScroll: true }); }
   }
 }
 function rookShift(m) {
@@ -878,6 +1010,7 @@ class Replay {
     this.wrap = h("div", { class: "board-wrap replay" });
     this.board = new Board(this.wrap);
     this.board.onSquare = sq => { if (this.entry) this.entryTap(sq); };
+    this.ctl = new ControlLayer(this.board, { busy: () => !!this.entry, onChange: () => { showMastBack(); placeCtl(); queueFit(); if (this.ctl.on) showCtl(); } });
     this.hintL = h("div", { class: "tap-hint l", "aria-hidden": "true" }); this.hintR = h("div", { class: "tap-hint r", "aria-hidden": "true" });
     this.board.el.append(this.hintL, this.hintR);
     this.plyLabel = h("span", { class: "ply" });
@@ -894,7 +1027,7 @@ class Replay {
         wb("prev", "1手戻る", () => { this.stop(); this.step(-1); }, "step"),
         wb("next", "1手進む", () => { this.stop(); this.step(1); }, "step"),
         wb("last", "最後へ", () => { this.stop(); this.go(this.fens.length - 1); }, "end")),
-      h("div", { class: "subbar" }, h("span"), this.plyLabel, more),
+      h("div", { class: "subbar" }, this.ctl.toggleBtn, this.plyLabel, more),
       this.extra);
     this.movesEl = h("div", { class: "moves", "aria-label": "指し手" });
     this.movesEl.addEventListener("click", e => {
@@ -916,7 +1049,7 @@ class Replay {
       t0 = null;
       let dir = 0;
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) dir = dx < 0 ? 1 : -1;
-      else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 500) {
+      else if (!this.ctl.on && Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 500) {   // in "マスの支配" a tap colours squares
         const r = this.board.el.getBoundingClientRect();
         dir = (e.clientX - r.left) > r.width / 2 ? 1 : -1;
       }
@@ -941,13 +1074,13 @@ class Replay {
       while (Math.abs(acc) >= 60) { const dir = acc > 0 ? 1 : -1; acc -= dir * 60; this.stop(); this.step(dir); }
     }, { passive: false });
     this.noteEl = h("div", { class: "movenote", "aria-live": "polite", hidden: true });
-    host.append(this.varBar, this.wrap, this.controls, this.noteEl, this.movesEl);
+    host.append(this.varBar, this.wrap, this.controls, this.ctl.panel, this.noteEl, this.movesEl);
     this.fens = [START_FEN]; this.moves = []; this.notes = null; this.mine = {}; this.editing = null; this.ply = 0; this.vp = null; this.timer = null;
     this.pgnVars = []; this.own = []; this.vars = new Map(); this.kids = new Map(); this.entry = null; this.result = "*";
   }
   load(parsed, startAt = 0) {
     this.stop();
-    this.commitEdit(); this.endEntry(false);
+    this.commitEdit(); this.endEntry(false); this.ctl.reset();
     this.start = parsed.startFen; this.moves = parsed.verbose; this.notes = parsed.notes || null; this.result = parsed.result || "*";
     this.mine = Object.assign({}, this.opts.mine ? this.opts.mine() : {});
     const g = new Chess(this.start);
@@ -1488,7 +1621,13 @@ function folderCounts() {
   const total = (id, d = 0) => { if (memo.has(id)) return memo.get(id); let n = direct.get(id) || 0; if (d < 12) for (const c of folderChildren(id)) n += total(c.id, d + 1); memo.set(id, n); return n; };
   return { direct, none, total };
 }
-function selectFolder(key) { S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary(); if (cardMode()) scrollPageTop(); }
+function selectFolder(key) {
+  closeGame();                                                  // a folder always opens on its list, on every screen
+  S.folder = key; S.cardAll = false; S.selecting = false; S.picked = new Set(); S.limit = 150; S.fmode = null; savePrefs(); renderLibrary();
+  if (gridMode()) scrollPageTop();
+}
+function closeGame() { if (!S.selId) return; if (replay) replay.stop(); S.selId = null; rememberOpen(null); }
+function backToList() { closeGame(); renderLibrary(); }
 const NARROW = window.matchMedia ? window.matchMedia("(max-width: 899px)") : { matches: false };
 /* ---------- folder list: a drawer on narrow screens, a column that can be hidden on wide ones ---------- */
 const EDGE = 24;                                               // px from the left edge where a swipe opens the folder list
@@ -1530,6 +1669,32 @@ $("#folder-add").addEventListener("click", e => {
 })();
 if (NARROW.addEventListener) NARROW.addEventListener("change", () => setDrawer(false));
 function cardMode() { return LOCAL.view !== "list" && NARROW.matches; }
+// wide screens: while no game is open, the folder's contents take the place of the board, beside the folder column
+function overview() { return !NARROW.matches && !S.selId && S.games.size > 0; }
+function gridMode() { return cardMode() || overview(); }
+// wide screens: "back to the list" sits in the masthead, so it takes no height from the board
+function showMastBack() {
+  const off = NARROW.matches || !S.selId || !["", "#library"].includes(location.hash);
+  $("#mast-back").hidden = off; $("#mast-ctl").hidden = off;
+  $("#mast-ctl").setAttribute("aria-pressed", String(!!(replay && replay.ctl.on)));
+}
+$("#mast-ctl").addEventListener("click", () => { if (replay) replay.ctl.toggle(); });
+$("#mast-back").addEventListener("click", () => { backToList(); scrollPageTop(); });
+const LIST_PARTS = ["#crumbs", "#cardtools", "#grid"].map(q => $(q));
+function placeList() {
+  const on = overview(), box = $("#overview");
+  $("#lib").classList.toggle("overview", on);
+  showMastBack();
+  if (on) { if (LIST_PARTS[0].parentElement !== box) box.append(...LIST_PARTS); }
+  else if (LIST_PARTS[0].parentElement === box) $("#list").before(...LIST_PARTS);
+}
+const MOUSE = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) && !COARSE;
+// with a mouse, cards can be dragged onto a folder in the column, like the rows of the list
+function dragCard(el, data) {
+  if (!MOUSE || !overview() || !S.canWrite || !S.db) return;
+  el.draggable = true;
+  el.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", data); e.dataTransfer.effectAllowed = "move"; });
+}
 const SAFE_FEN = /^[pnbrqkPNBRQK1-8\/]+$/;
 function miniBoard(fen, flip) {
   const wrap = h("span", { class: "mini", role: "img", "aria-label": "局面" });
@@ -1605,7 +1770,7 @@ function folderCard(key, name, count, sub, onclick) {
     h("span", { class: "name" }, h("span", null, key === "fav" ? h("span", { class: "star-ic", "aria-hidden": "true", text: "★" }) : null, name)),
     h("span", { class: "sub", text: `${count.toLocaleString()} 局` + (sub ? `　フォルダ ${sub}` : "") }));
   card.append(h("span", { class: "tab", "aria-hidden": "true" }), open);
-  if (real && S.canWrite && S.db) { card.append(kebab(`「${name}」の操作`, () => folderMenu(key))); attachMenu(open, () => folderMenu(key)); }
+  if (real && S.canWrite && S.db) { card.append(kebab(`「${name}」の操作`, () => folderMenu(key))); attachMenu(open, () => folderMenu(key)); dragCard(open, "folder:" + key); }
   return card;
 }
 function gameCard(g) {
@@ -1627,7 +1792,7 @@ function gameCard(g) {
   if (S.selecting) card.append(h("span", { class: "check", "aria-hidden": "true" }, "✓"));
   else if (g.fav) card.append(h("span", { class: "fav-badge", title: FAV_NAME }, "★", h("span", { class: "sr", text: FAV_NAME })));
   if (S.selecting) { /* no menu while picking */ }
-  else if (S.canWrite && S.db) { card.append(kebab("この棋譜の操作", () => gameMenu(g.id))); attachMenu(open, () => gameMenu(g.id)); }
+  else if (S.canWrite && S.db) { card.append(kebab("この棋譜の操作", () => gameMenu(g.id))); attachMenu(open, () => gameMenu(g.id)); dragCard(open, "game:" + g.id); }
   return card;
 }
 function renderGrid(list) {
@@ -1636,7 +1801,7 @@ function renderGrid(list) {
   if (fa && fa.parentElement !== tools) tools.append(fa);
   const filtersOn = activeFilterCount() > 0;
   const { none, total } = folderCounts();
-  const home = S.folder === "all" && !S.cardAll && !filtersOn;
+  const home = cardMode() && S.folder === "all" && !S.cardAll && !filtersOn;
   if (home) {
     S.visibleGames = [];
     const cards = h("div", { class: "cards" });
@@ -1651,8 +1816,8 @@ function renderGrid(list) {
     return;
   }
   const inFolder = !isVirtual(S.folder);
-  if (inFolder && !filtersOn) {
-    const kids = folderChildren(S.folder);
+  if ((inFolder || (S.folder === "all" && !cardMode())) && !filtersOn) {
+    const kids = folderChildren(inFolder ? S.folder : "");
     if (kids.length) grid.append(h("h3", { class: "gsec", text: "フォルダ" }), h("div", { class: "cards" }, kids.map(k => folderCard(k.id, k.name || "無題", total(k.id), folderChildren(k.id).length, () => selectFolder(k.id)))));
   }
   const games = (inFolder && !filtersOn) ? list.filter(g => g.folder === S.folder) : list;
@@ -1672,7 +1837,7 @@ function renderFolders() {
     const pad = h("span", { style: `flex:none;width:${depth * 18}px` });
     const caret = h("button", { class: "caret" + (opts.kids ? "" : " none"), type: "button", "aria-label": opts.open ? "閉じる" : "開く", "aria-expanded": opts.kids ? String(!!opts.open) : null, tabindex: opts.kids ? null : "-1", onclick: () => toggleCollapse(key) }, opts.open ? "▾" : "▸");
     const b = h("button", { class: "frow", type: "button", "aria-current": S.folder === key ? "true" : "false", onclick: () => {
-      if (NARROW.matches) { if (S.selId) { S.selId = null; rememberOpen(null); } setDrawer(false); }
+      if (NARROW.matches) setDrawer(false);
       selectFolder(key);
     } });
     if (opts.folder) b.append(folderIcon());
@@ -1724,8 +1889,7 @@ function renderCrumbs(count) {
   }
   const homeCards = cardMode() && S.folder === "all" && !S.cardAll && !activeFilterCount();
   // inside a folder: a plain "back" button to one level up, like "← 一覧へ戻る" beside a game
-  // (on wide screens only while the folder column is hidden, since the column does the same)
-  if (!homeCards && (cardMode() || LOCAL.side === false) && !(S.folder === "all" && !cardMode())) {
+  if (!homeCards && gridMode() && !(S.folder === "all" && !cardMode())) {
     let up = "all";
     if (!isVirtual(S.folder) && S.folders.has(S.folder)) { const pa = effParent(S.folders.get(S.folder)); if (pa && S.folders.has(pa)) up = pa; }
     const label = up === "all" ? (cardMode() ? "← フォルダ一覧へ戻る" : "← すべての棋譜へ戻る") : `← 「${S.folders.get(up).name || "無題"}」へ戻る`;
@@ -1749,7 +1913,7 @@ function renderFolderActions() {
   box.textContent = "";
   $("#folder-add").hidden = !(S.db && S.canWrite);
   if (!S.db || !S.canWrite) return;
-  if (cardMode() && !(S.folder === "all" && !S.cardAll && !activeFilterCount())) {
+  if (overview() || (cardMode() && !(S.folder === "all" && !S.cardAll && !activeFilterCount()))) {
     box.append(h("button", { class: "btn" + (S.selecting ? " primary" : ""), type: "button", onclick: () => { S.selecting = !S.selecting; S.picked = new Set(); renderLibrary(); } }, S.selecting ? "選択をやめる" : "選んで移動"));
   }
 }
@@ -1909,7 +2073,7 @@ function gameMenu(id) {
 }
 function renderSelBar() {
   let bar = $("#selbar");
-  if (!S.selecting || !cardMode()) { if (bar) bar.remove(); return; }
+  if (!S.selecting || !gridMode()) { if (bar) bar.remove(); return; }
   if (!bar) { bar = h("div", { class: "selbar", id: "selbar", role: "toolbar", "aria-label": "選んだ棋譜の操作" }); document.body.append(bar); }
   bar.textContent = "";
   const n = S.picked.size;
@@ -1920,6 +2084,8 @@ function renderSelBar() {
     h("button", { class: "btn", type: "button", onclick: () => { S.selecting = false; S.picked = new Set(); renderLibrary(); } }, "完了"));
 }
 function renderLibrary() {
+  if (S.selId && S.loaded && !S.games.has(S.selId)) S.selId = null;
+  placeList();
   renderCount(); renderTagList(); renderPlayerList(); renderFolders(); renderResultOptions();
   const nAct = activeFilterCount();
   $("#filter-sum").textContent = nAct ? `絞り込みと並び順（${nAct}件の条件）` : "絞り込みと並び順";
@@ -1935,8 +2101,8 @@ function renderLibrary() {
   const list = filtered();
 
   renderCrumbs(list.length);
-  if (cardMode()) renderGrid(list);
-  else { const fa = $("#factions"); const box = $("#folders-box .box-body"); if (fa && box && fa.parentElement !== box) box.append(fa); }
+  if (gridMode()) renderGrid(list);
+  else { renderSelBar(); const fa = $("#factions"); const box = $("#folders-box .box-body"); if (fa && box && fa.parentElement !== box) box.append(fa); }
   const el = $("#list"); el.textContent = "";
   if (!S.games.size) {
     el.append(h("div", { class: "more hint", text: S.loaded ? "棋譜はまだありません" : (S.db ? "読み込み中…" : "保存機能に接続していません") }));
@@ -1961,9 +2127,6 @@ function renderLibrary() {
   }
   if (list.length > S.limit) el.append(h("div", { class: "more" }, h("button", { class: "btn", type: "button", onclick: () => { S.limit += 300; renderLibrary(); } }, `さらに表示（残り ${(list.length - S.limit).toLocaleString()} 局）`)));
 
-  // keep a game on the board on wide screens
-  if (list.length && window.matchMedia("(min-width: 900px)").matches && (!S.selId || !S.games.has(S.selId) || !list.some(g => g.id === S.selId))) { selectGame(list[0].id, true); return; }
-  if (S.selId && !S.games.has(S.selId)) { S.selId = null; }
   renderDetail();
 }
 
@@ -1980,7 +2143,7 @@ let replay = null;
 const D = {};
 function buildDetailShell(host) {
   host.textContent = ""; D.id = null; D.headSig = null; D.favBtn = null;
-  host.append(h("button", { class: "btn back", type: "button", onclick: () => { S.selId = null; rememberOpen(null); $("#lib").classList.remove("has-sel"); renderLibrary(); } }, "← 一覧へ戻る"));
+  host.append(h("button", { class: "btn back", type: "button", onclick: backToList }, "← 一覧へ戻る"));
   const grid = h("div", { class: "detail-grid" });
   const bcol = h("div", { class: "board-col" });
   replay = new Replay(bcol, {
@@ -1996,7 +2159,7 @@ function buildDetailShell(host) {
   bcol.prepend(D.head);
   D.status = h("p", { class: "hint", "aria-live": "polite" });
   bcol.append(D.status);
-  const info = h("div", { class: "info" });
+  const info = D.info = h("div", { class: "info" });
   D.title = h("input", { class: "title-input", type: "text", id: "d-title", "aria-label": "題名" });
   D.title.addEventListener("change", () => saveField("title", D.title.value.trim() || "無題の棋譜"));
   D.facts = h("dl", { class: "facts" });
@@ -2039,7 +2202,7 @@ function fitBoard() {
     col.style.setProperty("--bw", Math.max(260, Math.floor(w - over)) + "px");
     fitNames();
   }
-  fitNames();
+  fitNames(); placeCtl();
 }
 // Long names: make the letters smaller until the whole name fits on its line
 // (both names get the same size, so that the two sides look alike)
@@ -2056,6 +2219,27 @@ function fitNames() {
     size = Math.min(size, Math.max(base * 0.55, Math.floor(base * room / full * 0.98 * 10) / 10));
   }
   if (size !== Infinity) for (const nm of nms) nm.style.fontSize = size + "px";
+}
+// The panel of "マスの支配" goes where it takes nothing from the board: on top of the details when they stand beside
+// the board, else in the free strip right of the board, else under the buttons.
+function placeCtl() {
+  if (!replay || !D.info || !replay.host.isConnected) return;
+  const host = replay.host, p = replay.ctl.panel, wrap = replay.wrap;
+  const beside = D.info.offsetLeft >= host.offsetLeft + host.offsetWidth - 1;
+  const strip = !beside && !NARROW.matches && host.offsetWidth - wrap.offsetWidth >= 86;
+  p.classList.toggle("strip", strip);
+  if (beside) { if (p.parentElement !== D.info) D.info.prepend(p); }
+  else if (p.parentElement !== host) host.insertBefore(p, replay.noteEl);
+  p.style.left = strip ? wrap.offsetWidth + 8 + "px" : ""; p.style.top = strip ? wrap.offsetTop + "px" : "";
+  p.style.width = strip ? Math.min(150, host.offsetWidth - wrap.offsetWidth - 8) + "px" : "";
+}
+// upright iPad: the panel is under the buttons, so scroll just enough to see its two rows of buttons together with the board
+function showCtl() {
+  const p = replay.ctl.panel; if (!NARROW.matches || p.parentElement !== replay.host) return;
+  const rows = p.querySelectorAll(".ctl-row"), last = rows[rows.length - 1]; if (!last) return;
+  const need = last.getBoundingClientRect().bottom + 8 - window.innerHeight;
+  const room = replay.wrap.getBoundingClientRect().top - document.querySelector(".masthead").getBoundingClientRect().bottom - 4;
+  const by = Math.min(need, room); if (by > 0) window.scrollBy({ top: by });
 }
 let fitQueued = false;
 function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitBoard(); }); }
@@ -2075,8 +2259,9 @@ function renderDetail() {
   const raw = S.games.get(S.selId);
   if (!raw) return;
   const g = Object.assign({ id: S.selId }, raw);
+  rememberOpen(S.selId);                                        // also when the same game is opened again from the list
   if (D.id !== S.selId) {
-    D.id = S.selId; D.noteDirty = false; D.pgn = null; D.missing = null; rememberOpen(S.selId);
+    D.id = S.selId; D.noteDirty = false; D.pgn = null; D.missing = null;
     D.note.value = g.note || ""; D.noteSave.disabled = true;
     loadGameBoard(S.selId);
   } else if (D.missing === D.id && !D.loading) {
@@ -2211,10 +2396,12 @@ async function loadGameBoard(id) {
 
 function selectGame(id, silent) {
   if (replay) replay.stop();
+  const fromList = gridMode();
   S.selId = id;
   if (!silent) for (const b of document.querySelectorAll("#list .item")) b.setAttribute("aria-current", "false");
   renderLibrary();
-  if (!silent && !window.matchMedia("(min-width: 900px)").matches) scrollPageTop();
+  if (!silent && (fromList || NARROW.matches)) scrollPageTop();
+  queueFit();
 }
 
 async function setThumbHere() {
@@ -2473,7 +2660,11 @@ async function doImport() {
 /* ---------- compose view ---------- */
 const C = { step: "start", setupMap: fenToMap(START_FEN), tool: "P", side: "w", game: null, startFen: START_FEN, sel: null, promo: null, board: null };
 function composeBoard() {
-  if (!C.board) C.board = new Board($("#compose-board"), { onSquare: composeTap });
+  if (!C.board) {
+    C.board = new Board($("#compose-board"), { onSquare: composeTap });
+    const ctl = new ControlLayer(C.board, { note: "駒を置いたり動かしたりするときは、「マスの支配」をもう一度押して閉じてください。" });
+    $("#compose-board").after(h("div", { class: "ctl-compose" }, ctl.toggleBtn), ctl.panel);
+  }
   return C.board;
 }
 $("#steps").addEventListener("click", e => {
@@ -2733,6 +2924,7 @@ function route() {
   for (const p of document.querySelectorAll("[data-viewpanel]")) p.hidden = p.dataset.viewpanel !== v;
   for (const a of document.querySelectorAll(".tabs a")) a.setAttribute("aria-current", a.dataset.view === v ? "page" : "false");
   if (replay && v !== "library") replay.stop();
+  showMastBack();
   if (v === "library") renderLibrary();
   if (v === "compose") renderCompose();
 }
@@ -2768,12 +2960,13 @@ document.addEventListener("keydown", e => {
   if (!replay || location.hash.replace("#", "") !== "library" && location.hash) return;
   const tag = (e.target && e.target.tagName) || "";
   if (/INPUT|TEXTAREA|SELECT/.test(tag) || $("#settings-overlay") || $("#sheet-overlay")) return;
-  if (replay.entry) return;
+  if (replay.entry || !S.selId) return;                         // the list is showing, not the board
   if (e.key === "ArrowRight") { replay.step(1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { replay.step(-1); e.preventDefault(); }
   else if (e.key === "Home") { replay.go(0); e.preventDefault(); }
   else if (e.key === "End") { replay.go(replay.fens.length - 1); e.preventDefault(); }
   else if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey) { replay.flip(); e.preventDefault(); }
+  else if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { replay.ctl.toggle(); e.preventDefault(); }
   else if ((e.key === "s" || e.key === "S") && !e.metaKey && !e.ctrlKey && !e.altKey && S.selId && S.games.has(S.selId)) { setFav(S.selId, !S.games.get(S.selId).fav); e.preventDefault(); }
 });
 window.addEventListener("hashchange", route);

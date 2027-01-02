@@ -14,9 +14,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-<link rel="stylesheet" href="./style-v18.css">
+<link rel="stylesheet" href="./style-v19.css">
 <!-- eques:versions -->
-<script type="application/json" id="eques-versions">{"current": 18, "previous": 17, "history": [
+<script type="application/json" id="eques-versions">{"current": 19, "previous": 18, "history": [
+  {"v": 19, "date": "2027-01-02", "note": "「マスの支配」モードを追加。どの駒がどのマスを支配しているかを盤に色で重ねる（駒を押す・全部出す・手で塗る、色の組み合わせ5種と濃さ3段）"},
   {"v": 18, "date": "2027-01-02", "note": "PC・横向きでも、フォルダを選ぶとまず中身の一覧を出すようにした（盤は棋譜を選んだときだけ）。一覧へ戻るボタンも付けた"},
   {"v": 17, "date": "2026-12-29", "note": "盤の上の名前を左右それぞれの真ん中にそろえ、名前の横の白黒の印をなくした。長い名前を縮める設定はなくし、いつも縮めて全部見せるようにした"},
   {"v": 16, "date": "2026-12-29", "note": "名前の横の白黒の印を結果の側に寄せ、長い名前は文字を縮めて全部見せるようにした（試し・設定で切れる）。テーマの色を選べるようにした。設定から自動再生の名残を消した"},
@@ -41,7 +42,7 @@
 (function () {
   try {
     var want = +localStorage.getItem("eques-use-prev") || 0;
-    if (want && want === 17) location.replace("./index-prev.html");
+    if (want && want === 18) location.replace("./index-prev.html");
     else if (want) localStorage.removeItem("eques-use-prev");
   } catch (e) {}
 })();
@@ -54,6 +55,7 @@
   <div class="masthead-inner">
     <button class="btn menu-btn" type="button" id="menu-btn" aria-label="フォルダ一覧を出す・閉じる" aria-controls="drawer" aria-expanded="false">☰</button>
     <button class="btn mast-back" type="button" id="mast-back" hidden>← 一覧へ戻る</button>
+    <button class="btn ctl-toggle" type="button" id="mast-ctl" aria-pressed="false" title="どの駒がどのマスを支配しているかを色で見る（C キー）" hidden>マスの支配</button>
     <div class="brand"><h1>Eques</h1><span class="count" id="count">読み込み中…</span></div>
     <nav class="tabs" aria-label="画面">
       <a href="#library" data-view="library">書庫</a>
@@ -183,6 +185,6 @@
 <div id="setup" hidden></div>
 
 <script src="./vendor/chess-0.10.3.js"></script>
-<script src="./app-v18.js"></script>
+<script src="./app-v19.js"></script>
 </body>
 </html>
